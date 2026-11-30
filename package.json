@@ -9,7 +9,9 @@
     "start": "tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf docs dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "check:css": "node -e \"const fs=require('fs');if(!fs.existsSync('public/style.css')){console.error('Missing public/style.css');process.exit(1)}if(fs.existsSync('style.css')&&!fs.readFileSync('public/style.css').equals(fs.readFileSync('style.css'))){console.error('CSS divergence detected: public/style.css differs from style.css');process.exit(1)}console.log('CSS source of truth verified: public/style.css');\"",
+    "sync:css": "node -e \"const fs=require('fs');fs.copyFileSync('public/style.css','style.css');console.log('Synced root style.css from authoritative public/style.css');\""
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

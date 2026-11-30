@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+if (typeof pdfjsLib !== 'undefined' && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+}
 
 let imageArray = []; 
 let bucketPairs = []; 
@@ -161,18 +163,249 @@ function initViewportPanAndZoom() {
 
 window.addEventListener('DOMContentLoaded', initViewportPanAndZoom);
 
-function whenOpenCvReady(callback) {
-    if (typeof cv !== 'undefined' && cv.Mat) { 
-        cvReady = true; 
-        callback(); 
-        return; 
-    }
-    setTimeout(() => whenOpenCvReady(callback), 120);
+let cvPollTimer = null;
+let cvPollStartTime = 0;
+let cvTimedOut = false;
+let cvWaitingCallbacks = [];
+const OPENCV_POLL_INTERVAL_MS = 120;
+const OPENCV_MAX_WAIT_MS = 25000;
+const OPENCV_CDN_URL = 'https://docs.opencv.org/4.5.4/opencv.js';
+
+function isOpenCvAvailable() {
+    return typeof cv !== 'undefined' && !!cv && !!cv.Mat;
 }
 
-whenOpenCvReady(() => {
-    console.log("OpenCV.js initialized successfully.");
-});
+function isOpenCvStudioActive() {
+    if (typeof currentMode === 'undefined') return false;
+    if (currentMode === 'ID') return true;
+    if (currentMode === 'DOC' && (typeof docStudioActiveSubTool === 'undefined' || docStudioActiveSubTool === 'scanner')) {
+        return true;
+    }
+    return false;
+}
+
+function ensureOpenCvBannerElement() {
+    if (typeof document === 'undefined') return null;
+    let banner = document.getElementById('opencv-status-banner');
+    if (banner) return banner;
+    const host = document.getElementById('enhancer-main-workspace');
+    const previewCol = host ? host.querySelector('.preview-column') : null;
+    if (!host || !previewCol) return null;
+
+    banner = document.createElement('div');
+    banner.id = 'opencv-status-banner';
+    banner.setAttribute('role', 'status');
+    banner.style.cssText = 'display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 14px;border-radius:10px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;font-size:12.5px;font-weight:600;';
+    banner.innerHTML =
+        '<span id="opencv-status-text">Document scanning engine (OpenCV) could not load.</span>' +
+        '<span style="display:inline-flex;align-items:center;gap:8px;">' +
+            '<button type="button" id="opencv-retry-btn" style="padding:5px 12px;border-radius:7px;border:1px solid #4338ca;background:#4338ca;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Retry Engine</button>' +
+            '<button type="button" id="opencv-dismiss-btn" style="padding:5px 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:12px;font-weight:600;cursor:pointer;">Dismiss</button>' +
+        '</span>';
+    previewCol.insertBefore(banner, previewCol.firstChild);
+
+    const retryBtn = document.getElementById('opencv-retry-btn');
+    if (retryBtn) {
+        retryBtn.addEventListener('click', function () {
+            if (typeof window.retryOpenCvLoad === 'function') window.retryOpenCvLoad();
+        });
+    }
+    const dismissBtn = document.getElementById('opencv-dismiss-btn');
+    if (dismissBtn) {
+        dismissBtn.addEventListener('click', function () {
+            hideOpenCvStatusBanner();
+        });
+    }
+    return banner;
+}
+
+function showOpenCvStatusBanner(kind) {
+    if (typeof document === 'undefined') return;
+    if (!isOpenCvStudioActive() && kind !== 'loading') return;
+    const banner = ensureOpenCvBannerElement();
+    if (!banner) return;
+    const textEl = document.getElementById('opencv-status-text');
+    const retryBtn = document.getElementById('opencv-retry-btn');
+    if (kind === 'loading') {
+        banner.style.borderColor = '#bfdbfe';
+        banner.style.background = '#eff6ff';
+        banner.style.color = '#1e3a8a';
+        if (textEl) textEl.textContent = 'Reloading document scanning engine (OpenCV)...';
+        if (retryBtn) retryBtn.style.display = 'none';
+    } else if (kind === 'timeout') {
+        banner.style.borderColor = '#fde68a';
+        banner.style.background = '#fffbeb';
+        banner.style.color = '#92400e';
+        if (textEl) textEl.textContent = 'Document scanning engine (OpenCV) is taking longer than expected. Click Retry Engine or check your network.';
+        if (retryBtn) retryBtn.style.display = 'inline-block';
+    } else {
+        banner.style.borderColor = '#fecaca';
+        banner.style.background = '#fef2f2';
+        banner.style.color = '#991b1b';
+        if (textEl) textEl.textContent = 'Document scanning engine (OpenCV) failed to load from CDN. Check your connection and click Retry Engine. Images can still be exported to PDF.';
+        if (retryBtn) retryBtn.style.display = 'inline-block';
+    }
+    banner.style.display = 'flex';
+}
+
+function hideOpenCvStatusBanner() {
+    if (typeof document === 'undefined') return;
+    const banner = document.getElementById('opencv-status-banner');
+    if (banner) banner.style.display = 'none';
+}
+
+function stopOpenCvPolling(clearCallbacks = true) {
+    if (cvPollTimer !== null) {
+        clearTimeout(cvPollTimer);
+        cvPollTimer = null;
+    }
+    if (clearCallbacks) {
+        cvWaitingCallbacks = [];
+    }
+}
+
+function flushOpenCvCallbacks() {
+    const callbacks = cvWaitingCallbacks.slice();
+    cvWaitingCallbacks = [];
+    callbacks.forEach(cb => {
+        try {
+            if (typeof cb === 'function') cb();
+        } catch (err) {
+            console.warn('OpenCV ready callback error:', err);
+        }
+    });
+}
+
+function pollOpenCvTick() {
+    cvPollTimer = null;
+    if (isOpenCvAvailable()) {
+        cvReady = true;
+        cvTimedOut = false;
+        hideOpenCvStatusBanner();
+        flushOpenCvCallbacks();
+        return;
+    }
+    if (typeof window !== 'undefined' && window._cvLoadError === true) {
+        cvReady = false;
+        stopOpenCvPolling(true);
+        showOpenCvStatusBanner('error');
+        return;
+    }
+    if (Date.now() - cvPollStartTime >= OPENCV_MAX_WAIT_MS) {
+        cvReady = false;
+        cvTimedOut = true;
+        stopOpenCvPolling(true);
+        showOpenCvStatusBanner('timeout');
+        return;
+    }
+    cvPollTimer = setTimeout(pollOpenCvTick, OPENCV_POLL_INTERVAL_MS);
+}
+
+function whenOpenCvReady(callback, options) {
+    const opts = options || {};
+    if (isOpenCvAvailable()) {
+        cvReady = true;
+        cvTimedOut = false;
+        stopOpenCvPolling(false);
+        hideOpenCvStatusBanner();
+        const wasQueued = typeof callback === 'function' && cvWaitingCallbacks.indexOf(callback) !== -1;
+        flushOpenCvCallbacks();
+        if (typeof callback === 'function' && !wasQueued) callback();
+        return 'ready';
+    }
+    if (typeof window !== 'undefined' && window._cvLoadError === true) {
+        cvReady = false;
+        stopOpenCvPolling(true);
+        if (isOpenCvStudioActive() || opts.showError) {
+            showOpenCvStatusBanner('error');
+        }
+        if (typeof opts.onError === 'function') opts.onError('error');
+        return 'error';
+    }
+    if (opts.onlyIfRequired && !isOpenCvStudioActive()) {
+        return 'skipped';
+    }
+    if (typeof callback === 'function' && cvWaitingCallbacks.indexOf(callback) === -1) {
+        cvWaitingCallbacks.push(callback);
+    }
+    if (cvPollTimer === null) {
+        cvTimedOut = false;
+        cvPollStartTime = Date.now();
+        cvPollTimer = setTimeout(pollOpenCvTick, OPENCV_POLL_INTERVAL_MS);
+    }
+    return 'waiting';
+}
+
+function ensureOpenCvForActiveStudio() {
+    if (!isOpenCvStudioActive()) {
+        hideOpenCvStatusBanner();
+        return;
+    }
+    if (isOpenCvAvailable()) {
+        cvReady = true;
+        cvTimedOut = false;
+        hideOpenCvStatusBanner();
+        return;
+    }
+    if (typeof window !== 'undefined' && window._cvLoadError === true) {
+        showOpenCvStatusBanner('error');
+        return;
+    }
+    if (cvTimedOut) {
+        showOpenCvStatusBanner('timeout');
+        return;
+    }
+    whenOpenCvReady(() => {
+        if (isOpenCvStudioActive() && typeof activeIndex !== 'undefined' && activeIndex !== -1) {
+            processImageTransform();
+        }
+    }, { onlyIfRequired: true });
+}
+
+window.retryOpenCvLoad = function () {
+    if (typeof window !== 'undefined') {
+        window._cvLoadError = false;
+    }
+    cvTimedOut = false;
+    stopOpenCvPolling(false);
+
+    if (isOpenCvAvailable()) {
+        cvReady = true;
+        hideOpenCvStatusBanner();
+        flushOpenCvCallbacks();
+        if (isOpenCvStudioActive() && typeof activeIndex !== 'undefined' && activeIndex !== -1) {
+            processImageTransform();
+        }
+        return;
+    }
+
+    showOpenCvStatusBanner('loading');
+    if (typeof document !== 'undefined' && document.head) {
+        const scriptEl = document.createElement('script');
+        scriptEl.type = 'text/javascript';
+        scriptEl.async = true;
+        scriptEl.src = `${OPENCV_CDN_URL}?retry=${Date.now()}`;
+        scriptEl.onerror = function () {
+            if (typeof window !== 'undefined') window._cvLoadError = true;
+            stopOpenCvPolling(true);
+            showOpenCvStatusBanner('error');
+        };
+        scriptEl.onload = function () {
+            whenOpenCvReady(() => {
+                if (isOpenCvStudioActive() && typeof activeIndex !== 'undefined' && activeIndex !== -1) {
+                    processImageTransform();
+                }
+            });
+        };
+        document.head.appendChild(scriptEl);
+    }
+
+    whenOpenCvReady(() => {
+        if (isOpenCvStudioActive() && typeof activeIndex !== 'undefined' && activeIndex !== -1) {
+            processImageTransform();
+        }
+    });
+};
 
 let studioSessionToken = 0;
 
@@ -841,6 +1074,10 @@ function cleanupModuleResources(fromMode, toMode) {
         clearTimeout(transformTimer);
         transformTimer = null;
     }
+    if (toMode !== 'DOC' && toMode !== 'ID') {
+        stopOpenCvPolling(true);
+        hideOpenCvStatusBanner();
+    }
 
     if (tempCurrentCroppedCanvas) {
         let ctx = tempCurrentCroppedCanvas.getContext('2d');
@@ -990,6 +1227,11 @@ function switchMode(mode) {
             document.getElementById('badge-dst-dim').innerText = "Scanned Output View";
             document.getElementById('screen2-title').innerText = "Live Filter Output Render";
         }
+        if (docStudioActiveSubTool === 'scanner') {
+            ensureOpenCvForActiveStudio();
+        } else {
+            hideOpenCvStatusBanner();
+        }
         if (dbLoaded) saveStudioToDB('DOC');
     } else if (mode === 'ID') {
         if (tabDoc) tabDoc.className = 'mode-tab'; 
@@ -1100,6 +1342,7 @@ function switchMode(mode) {
             }
             drawIDPreviewComposite();
         }
+        ensureOpenCvForActiveStudio();
         if (dbLoaded) saveStudioToDB('ID');
     } else if (mode === 'EDITOR') {
         if (tabDoc) tabDoc.className = 'mode-tab'; 
@@ -1152,7 +1395,10 @@ window.switchDocStudioTool = function(subTool, triggerBtn, skipRouteSync = false
             editorWs.classList.remove('doc-subtool-hosted');
             editorWs.style.display = 'none';
         }
+        ensureOpenCvForActiveStudio();
     } else {
+        stopOpenCvPolling(true);
+        hideOpenCvStatusBanner();
         if (enhancerWs) enhancerWs.style.display = 'none';
         if (editorWs) {
             editorWs.classList.add('doc-subtool-hosted');
@@ -1840,7 +2086,7 @@ function toggleShadowRemoval() {
  */
 function processImageTransform() {
     if (activeIndex === -1) return; 
-    if (typeof cv === 'undefined' || !cv.Mat) { 
+    if (!isOpenCvAvailable()) { 
         whenOpenCvReady(processImageTransform); 
         return; 
     }
@@ -2542,6 +2788,33 @@ function processAllImages() {
     let btnOpt = document.getElementById('btn-optimize-all');
     let originalText = btnOpt ? btnOpt.innerText : 'Batch Optimize All Pages';
 
+    if (!isOpenCvAvailable()) {
+        if (typeof window !== 'undefined' && window._cvLoadError) {
+            showOpenCvStatusBanner('error');
+            alert('Document scanning engine (OpenCV) failed to load. Click "Retry Engine" and try again.');
+            return;
+        }
+        if (btnOpt) {
+            btnOpt.disabled = true;
+            btnOpt.innerText = 'Waiting for Engine...';
+        }
+        whenOpenCvReady(() => {
+            if (btnOpt) {
+                btnOpt.disabled = false;
+                btnOpt.innerText = originalText;
+            }
+            processAllImages();
+        }, {
+            onError: () => {
+                if (btnOpt) {
+                    btnOpt.disabled = false;
+                    btnOpt.innerText = originalText;
+                }
+            }
+        });
+        return;
+    }
+
     if (btnOpt) {
         btnOpt.disabled = true;
     }
@@ -2842,37 +3115,177 @@ function saveAsImage() {
     triggerDownloadWithFilenameModal(dataUrl, defaultBase, 'jpg', dimStr, estSizeStr);
 }
 
-function saveAllToPDF() {
-    if (imageArray.length === 0) return; 
-    const { jsPDF } = window.jspdf; 
-    let pdf = null;
-    
-    imageArray.forEach((imgObj, idx) => {
-        let targetCanvas = imgObj.processedCanvas ? imgObj.processedCanvas : imgObj.element; 
-        let imgData = targetCanvas.toDataURL('image/jpeg', 0.92); 
-        let orientation = targetCanvas.width > targetCanvas.height ? 'l' : 'p';
-        
-        if (idx === 0) {
-            pdf = new jsPDF(orientation, 'px', [targetCanvas.width, targetCanvas.height]); 
-        } else {
-            pdf.addPage([targetCanvas.width, targetCanvas.height], orientation);
+function ensurePdfImageElementReady(imgEl, pageNum, timeoutMs = 15000) {
+    if (!imgEl) {
+        return Promise.reject(new Error(`Page ${pageNum} source image element is missing.`));
+    }
+    const hasDimensions = (el) => {
+        const w = el.naturalWidth || el.width || 0;
+        const h = el.naturalHeight || el.height || 0;
+        return w > 0 && h > 0;
+    };
+    if (imgEl.complete === true) {
+        if (hasDimensions(imgEl)) {
+            return Promise.resolve(imgEl);
         }
-        pdf.addImage(imgData, 'JPEG', 0, 0, targetCanvas.width, targetCanvas.height);
-    });
-    
-    if (pdf) {
-        const arrayBuf = pdf.output('arraybuffer');
-        const blob = new Blob([arrayBuf], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        const defaultBase = 'Smart_VLE_Documents';
-        const sizeKB = blob.size / 1024;
-        const sizeStr = sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(2)} MB` : `${sizeKB.toFixed(0)} KB`;
-        const dimStr = `${imageArray.length} Page${imageArray.length !== 1 ? 's' : ''}`;
+        return Promise.reject(new Error(`Page ${pageNum} image failed to load or has invalid dimensions.`));
+    }
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(new Error(`Timed out waiting for Page ${pageNum} image to finish loading.`));
+        }, timeoutMs);
 
-        if (typeof triggerDownloadWithFilenameModal === 'function') {
-            triggerDownloadWithFilenameModal(url, defaultBase, 'pdf', dimStr, sizeStr, blob);
+        const cleanup = () => {
+            clearTimeout(timer);
+            if (typeof imgEl.removeEventListener === 'function') {
+                imgEl.removeEventListener('load', onLoad);
+                imgEl.removeEventListener('error', onError);
+            }
+        };
+        const onLoad = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            if (hasDimensions(imgEl)) {
+                resolve(imgEl);
+            } else {
+                reject(new Error(`Page ${pageNum} image loaded with invalid dimensions.`));
+            }
+        };
+        const onError = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(new Error(`Page ${pageNum} image failed to load.`));
+        };
+
+        if (typeof imgEl.addEventListener === 'function') {
+            imgEl.addEventListener('load', onLoad, { once: true });
+            imgEl.addEventListener('error', onError, { once: true });
         } else {
-            pdf.save(`${defaultBase}.pdf`);
+            clearTimeout(timer);
+            reject(new Error(`Page ${pageNum} image is not yet loaded.`));
+        }
+    });
+}
+
+async function renderPdfPageSource(imgObj, pageNum) {
+    if (imgObj && imgObj.processedCanvas && imgObj.processedCanvas.width > 0 && imgObj.processedCanvas.height > 0 && typeof imgObj.processedCanvas.toDataURL === 'function') {
+        const w = imgObj.processedCanvas.width;
+        const h = imgObj.processedCanvas.height;
+        return {
+            width: w,
+            height: h,
+            orientation: w > h ? 'l' : 'p',
+            imgData: imgObj.processedCanvas.toDataURL('image/jpeg', 0.92)
+        };
+    }
+
+    if (!imgObj || !imgObj.element) {
+        throw new Error(`Page ${pageNum} has no renderable image source.`);
+    }
+
+    const imgEl = await ensurePdfImageElementReady(imgObj.element, pageNum);
+    const srcW = imgEl.naturalWidth || imgEl.width;
+    const srcH = imgEl.naturalHeight || imgEl.height;
+    if (!srcW || !srcH) {
+        throw new Error(`Page ${pageNum} image has invalid dimensions.`);
+    }
+
+    const rotation = ((Number(imgObj.rotation) || 0) % 360 + 360) % 360;
+    const tempCanvas = document.createElement('canvas');
+    const tempCtx = tempCanvas.getContext('2d');
+    if (!tempCtx) {
+        throw new Error(`Unable to create canvas context for Page ${pageNum}.`);
+    }
+
+    if (rotation === 90 || rotation === 270) {
+        tempCanvas.width = srcH;
+        tempCanvas.height = srcW;
+    } else {
+        tempCanvas.width = srcW;
+        tempCanvas.height = srcH;
+    }
+
+    tempCtx.fillStyle = '#ffffff';
+    tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+    tempCtx.save();
+    tempCtx.translate(tempCanvas.width / 2, tempCanvas.height / 2);
+    tempCtx.rotate((rotation * Math.PI) / 180);
+    tempCtx.drawImage(imgEl, -srcW / 2, -srcH / 2, srcW, srcH);
+    tempCtx.restore();
+
+    const width = tempCanvas.width;
+    const height = tempCanvas.height;
+    const imgData = tempCanvas.toDataURL('image/jpeg', 0.92);
+    tempCanvas.width = 1;
+    tempCanvas.height = 1;
+
+    return {
+        width,
+        height,
+        orientation: width > height ? 'l' : 'p',
+        imgData
+    };
+}
+
+let isSavingAllToPdf = false;
+async function saveAllToPDF() {
+    if (!Array.isArray(imageArray) || imageArray.length === 0) return;
+    if (isSavingAllToPdf) return;
+    if (typeof window === 'undefined' || !window.jspdf || !window.jspdf.jsPDF) {
+        alert('PDF generator library (jsPDF) is not loaded yet. Please try again.');
+        return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const btnPdf = typeof document !== 'undefined' ? document.getElementById('btn-save-pdf') : null;
+    const prevText = btnPdf ? btnPdf.innerText : '';
+    isSavingAllToPdf = true;
+    if (btnPdf) {
+        btnPdf.disabled = true;
+        btnPdf.innerText = 'Preparing PDF...';
+    }
+
+    let pdf = null;
+    try {
+        for (let idx = 0; idx < imageArray.length; idx++) {
+            const pageData = await renderPdfPageSource(imageArray[idx], idx + 1);
+            if (idx === 0) {
+                pdf = new jsPDF(pageData.orientation, 'px', [pageData.width, pageData.height]);
+            } else {
+                pdf.addPage([pageData.width, pageData.height], pageData.orientation);
+            }
+            pdf.addImage(pageData.imgData, 'JPEG', 0, 0, pageData.width, pageData.height);
+        }
+
+        if (pdf) {
+            const arrayBuf = pdf.output('arraybuffer');
+            const blob = new Blob([arrayBuf], { type: 'application/pdf' });
+            const url = URL.createObjectURL(blob);
+            const defaultBase = 'Smart_VLE_Documents';
+            const sizeKB = blob.size / 1024;
+            const sizeStr = sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(2)} MB` : `${sizeKB.toFixed(0)} KB`;
+            const dimStr = `${imageArray.length} Page${imageArray.length !== 1 ? 's' : ''}`;
+
+            if (typeof triggerDownloadWithFilenameModal === 'function') {
+                triggerDownloadWithFilenameModal(url, defaultBase, 'pdf', dimStr, sizeStr, blob);
+            } else {
+                pdf.save(`${defaultBase}.pdf`);
+            }
+        }
+    } catch (err) {
+        console.error('saveAllToPDF failed:', err);
+        alert((err && err.message) ? `Failed to export PDF: ${err.message}` : 'Failed to export PDF. Please ensure all images are loaded and try again.');
+    } finally {
+        isSavingAllToPdf = false;
+        if (btnPdf) {
+            btnPdf.disabled = imageArray.length === 0;
+            btnPdf.innerText = prevText || 'Download PDF';
         }
     }
 }

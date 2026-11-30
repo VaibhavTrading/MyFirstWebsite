@@ -252,6 +252,22 @@ function smartvleStaticRoutesPlugin(): Plugin {
 
   return {
     name: 'smartvle-static-routes-generator',
+    buildStart() {
+      const authCssPath = path.resolve(__dirname, 'public/style.css');
+      if (!fs.existsSync(authCssPath)) {
+        throw new Error('Missing authoritative stylesheet: public/style.css');
+      }
+      const rootCssPath = path.resolve(__dirname, 'style.css');
+      if (fs.existsSync(rootCssPath)) {
+        const authCss = fs.readFileSync(authCssPath);
+        const rootCss = fs.readFileSync(rootCssPath);
+        if (!authCss.equals(rootCss)) {
+          throw new Error(
+            'CSS source-of-truth mismatch: "public/style.css" is authoritative and differs from root "style.css". Run "npm run sync:css" to align them.'
+          );
+        }
+      }
+    },
     configurePreviewServer(server) {
       const docsDir = path.resolve(__dirname, 'docs');
       server.middlewares.use((req, res, next) => {
@@ -289,6 +305,13 @@ function smartvleStaticRoutesPlugin(): Plugin {
         const candidateFile = path.join(docsDir, pathname.replace(/^\/+/, ''));
         if (fs.existsSync(candidateFile) && fs.statSync(candidateFile).isFile()) {
           return next();
+        }
+
+        if (/\.(?:js|mjs|cjs|ts|tsx|jsx|css|json|webmanifest|wasm|tflite|map|png|jpe?g|webp|gif|svg|ico|mp4|webm|woff2?|ttf|eot|txt|xml)$/i.test(pathname)) {
+          res.statusCode = 404;
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.end('Asset not found');
+          return;
         }
 
         const notFoundFile = path.join(docsDir, '404.html');
@@ -518,40 +541,10 @@ export default defineConfig(() => {
           'context-menu.js',
           'style.css'
         ],
-        manifest: {
-          id: '/',
-          name: 'SMART VLE TOOL – Online Document & ID Studio',
-          short_name: 'smartvletool',
-          description: 'Browser-based Document Scanner, Perspective Correction, ID Card Layout Studio, Image Compressor, Passport Photo & PDF Tools.',
-          theme_color: '#4338ca',
-          background_color: '#0f172a',
-          display: 'standalone',
-          start_url: '/',
-          scope: '/',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: false,
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2,json}'],
-          globIgnores: ['**/*.html', '!index.html', '!404.html'],
+          globIgnores: ['**/*.html', '!index.html', '!404.html', 'assets/aistudio/index_*.html', 'assets/aistudio/page_*'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           skipWaiting: true,
           clientsClaim: true,
@@ -617,7 +610,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

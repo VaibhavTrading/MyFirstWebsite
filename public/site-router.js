@@ -294,6 +294,32 @@
 
     let currentRoutePath = '/';
     let _spaHistoryCount = 0;
+    let _routeNavToken = 0;
+
+    function getRequiredFeatureGroup(routeInfo) {
+        if (!routeInfo || !routeInfo.mode) return null;
+        if (routeInfo.mode === 'PASSPORT') return 'passport';
+        if (routeInfo.mode === 'EDITOR') return 'editor';
+        if (routeInfo.mode === 'DOC' && (routeInfo.subTool === 'img2pdf' || routeInfo.subTool === 'pdfcompress')) {
+            return 'editor';
+        }
+        if (routeInfo.mode === 'DOC' || routeInfo.mode === 'ID') return 'doc';
+        return null;
+    }
+
+    function scheduleHomeVideoScripts() {
+        if (!window.SmartVleLibs) return;
+        const run = function () {
+            window.SmartVleLibs.ensureFeature('videos').catch(function (err) {
+                console.warn('Tutorial video script load warning:', err);
+            });
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(run, { timeout: 1000 });
+        } else {
+            setTimeout(run, 120);
+        }
+    }
 
     function normalizePath(pathname) {
         if (!pathname) return '/';
@@ -477,24 +503,8 @@
         }, 80);
     }
 
-    function mountStudioTool(routeInfo) {
-        const workspace = document.getElementById('shared-studio-workspace') || document.getElementById('page-studio-workspace');
-        if (!workspace || !routeInfo || !routeInfo.mode) return;
-
-        let targetMountId = null;
-        if (routeInfo.mode === 'DOC') targetMountId = 'tool-stage-doc';
-        else if (routeInfo.mode === 'ID') targetMountId = 'tool-stage-id';
-        else if (routeInfo.mode === 'EDITOR') targetMountId = 'tool-stage-editor';
-
-        if (!targetMountId) return;
-
-        const mountEl = document.getElementById(targetMountId);
-        if (mountEl && workspace.parentElement !== mountEl) {
-            mountEl.appendChild(workspace);
-        }
-        workspace.classList.remove('hidden');
-        workspace.style.display = 'block';
-
+    function applyStudioToolState(routeInfo) {
+        if (!routeInfo || !routeInfo.mode) return;
         window._monuSyncingRoute = true;
         try {
             if (typeof window.switchMode === 'function') {
@@ -514,6 +524,54 @@
         } finally {
             window._monuSyncingRoute = false;
         }
+    }
+
+    function mountStudioTool(routeInfo, navToken) {
+        const workspace = document.getElementById('shared-studio-workspace') || document.getElementById('page-studio-workspace');
+        if (!workspace || !routeInfo || !routeInfo.mode) return;
+
+        let targetMountId = null;
+        if (routeInfo.mode === 'DOC') targetMountId = 'tool-stage-doc';
+        else if (routeInfo.mode === 'ID') targetMountId = 'tool-stage-id';
+        else if (routeInfo.mode === 'EDITOR') targetMountId = 'tool-stage-editor';
+
+        if (!targetMountId) return;
+
+        const mountEl = document.getElementById(targetMountId);
+        if (mountEl && workspace.parentElement !== mountEl) {
+            mountEl.appendChild(workspace);
+        }
+        workspace.classList.remove('hidden');
+        workspace.style.display = 'block';
+
+        const featureGroup = getRequiredFeatureGroup(routeInfo);
+        if (!featureGroup || !window.SmartVleLibs || window.SmartVleLibs.isFeatureLoaded(featureGroup)) {
+            applyStudioToolState(routeInfo);
+            return;
+        }
+
+        const token = typeof navToken === 'number' ? navToken : _routeNavToken;
+        const editorStatus = document.getElementById('editorStatus');
+        if (editorStatus && featureGroup === 'editor') {
+            editorStatus.className = 'status-bar info';
+            editorStatus.textContent = '⏳ Loading Image & PDF Studio engine…';
+        }
+
+        window.SmartVleLibs.ensureFeature(featureGroup).then(function () {
+            if (token !== _routeNavToken) return;
+            applyStudioToolState(routeInfo);
+            if (editorStatus && featureGroup === 'editor' && editorStatus.textContent.indexOf('Loading Image') !== -1) {
+                editorStatus.textContent = 'Upload an image, drag and drop, or select a tool to begin.';
+                editorStatus.className = 'status-bar';
+            }
+        }).catch(function (err) {
+            console.warn('Studio module load failed:', err);
+            if (token !== _routeNavToken) return;
+            if (editorStatus) {
+                editorStatus.className = 'status-bar err';
+                editorStatus.textContent = '❌ Failed to load tool module. Please refresh or check your network.';
+            }
+        });
     }
 
     function syncToolRoute(targetUrl) {
@@ -587,6 +645,7 @@
         setRobotsMeta(null);
         const route = resolution.route;
         const resolvedPath = resolution.resolvedPath;
+        const navToken = ++_routeNavToken;
 
         // Hide all page views
         const pages = document.querySelectorAll('.page-view');
@@ -603,16 +662,32 @@
             return;
         }
 
-        // Mount shared studio workspace or refresh Passport canvas
+        // Mount shared studio workspace or load/refresh Passport Maker cleanly
         if (route.mode === 'DOC' || route.mode === 'ID' || route.mode === 'EDITOR') {
-            mountStudioTool(route);
+            mountStudioTool(route, navToken);
         } else if (route.mode === 'PASSPORT') {
-            if (typeof window.checkPendingPassportTransfer === 'function') {
-                window.checkPendingPassportTransfer();
+            if (!window.SmartVleLibs || window.SmartVleLibs.isFeatureLoaded('passport')) {
+                if (typeof window.checkPendingPassportTransfer === 'function') {
+                    window.checkPendingPassportTransfer();
+                }
+                if (typeof window.renderPassportCanvas === 'function') {
+                    window.renderPassportCanvas();
+                }
+            } else {
+                window.SmartVleLibs.ensureFeature('passport').then(function () {
+                    if (navToken !== _routeNavToken) return;
+                    if (typeof window.checkPendingPassportTransfer === 'function') {
+                        window.checkPendingPassportTransfer();
+                    }
+                    if (typeof window.renderPassportCanvas === 'function') {
+                        window.renderPassportCanvas();
+                    }
+                }).catch(function (err) {
+                    console.warn('Passport Maker module load failed:', err);
+                });
             }
-            if (typeof window.renderPassportCanvas === 'function') {
-                window.renderPassportCanvas();
-            }
+        } else if (route.pageId === 'page-home') {
+            scheduleHomeVideoScripts();
         }
 
         // Update URL & Meta

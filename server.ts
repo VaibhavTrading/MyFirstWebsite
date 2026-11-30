@@ -169,25 +169,30 @@ async function startServer() {
     res.status(404).send('Tutorial video not found');
   });
 
-  // Serve static assets from built docs (or dist fallback) if present
+  // Serve static assets: in dev mode prioritize public/ over docs/ so source edits take effect immediately
+  const publicPath = path.resolve(__dirname, 'public');
   const docsPath = path.resolve(__dirname, 'docs');
+  const distPath = path.resolve(__dirname, 'dist');
+
+  if (!isProduction && fs.existsSync(publicPath)) {
+    app.use(express.static(publicPath, {
+      index: false,
+      redirect: false
+    }));
+  }
   if (fs.existsSync(docsPath)) {
     app.use(express.static(docsPath, {
       index: false,
       redirect: false
     }));
   }
-  const distPath = path.resolve(__dirname, 'dist');
   if (fs.existsSync(distPath)) {
     app.use(express.static(distPath, {
       index: false,
       redirect: false
     }));
   }
-
-  // Serve static assets from public if present
-  const publicPath = path.resolve(__dirname, 'public');
-  if (fs.existsSync(publicPath)) {
+  if (isProduction && fs.existsSync(publicPath)) {
     app.use(express.static(publicPath, {
       index: false,
       redirect: false
@@ -224,7 +229,9 @@ async function startServer() {
     const docsIndex = path.resolve(__dirname, 'docs/index.html');
     const distIndex = path.resolve(__dirname, 'dist/index.html');
     const rootIndex = path.resolve(__dirname, 'index.html');
-    const target = fs.existsSync(docsIndex) ? docsIndex : (fs.existsSync(distIndex) ? distIndex : rootIndex);
+    const target = !isProduction
+      ? (fs.existsSync(rootIndex) ? rootIndex : (fs.existsSync(docsIndex) ? docsIndex : distIndex))
+      : (fs.existsSync(docsIndex) ? docsIndex : (fs.existsSync(distIndex) ? distIndex : rootIndex));
     if (fs.existsSync(target)) {
       return res.sendFile(target);
     }
@@ -253,8 +260,13 @@ async function startServer() {
     res.status(404).send('Page not found.');
   });
 
-  // Fallback 404 handler for unknown URLs
+  // Fallback 404 handler: never return HTML for missing JS/CSS/JSON/WASM/media asset paths
+  const NON_HTML_ASSET_EXT_RE = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|json|webmanifest|wasm|tflite|map|png|jpe?g|webp|gif|svg|ico|mp4|webm|woff2?|ttf|eot|txt|xml)$/i;
   app.get('*', (req, res) => {
+    if (NON_HTML_ASSET_EXT_RE.test(req.path)) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.status(404).send('Asset not found');
+    }
     const docs404 = path.resolve(__dirname, 'docs/404.html');
     if (fs.existsSync(docs404)) {
       return res.status(404).sendFile(docs404);
