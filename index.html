@@ -1796,7 +1796,7 @@
                             <h4>3. Precision Crop & Rotation</h4>
                         </div>
                         <p>
-                            Interactive 8-handle crop container with aspect ratio presets (1:1 Square, 3.5:4.5 Passport/ID Photo, 2.5:3.5 Stamp), horizontal/vertical flip, and -90° to +90° fine angular leveling with ±1° step buttons.
+                            Interactive 8-handle crop container with aspect ratio presets (1:1 Square, 3.5×4.5 ID Photo, 2.5×3.5 Stamp, 4.5×2 Horizontal), horizontal/vertical flip, and -90° to +90° fine angular leveling with ±1° step buttons.
                         </p>
                     </div>
 
@@ -3893,10 +3893,11 @@
                             <div class="control-group">
                                 <div class="control-label"><span>Aspect Ratio Presets</span></div>
                                 <div class="aspect-presets-grid" id="aspectPresets" style="grid-template-columns: 1fr 1fr;">
-                                    <button class="ap-btn active" onclick="setAspectPreset(0, 0, this)">Freeform</button>
+                                    <button class="ap-btn active" style="grid-column: 1 / -1;" onclick="setAspectPreset(0, 0, this)">Freeform</button>
                                     <button class="ap-btn" onclick="setAspectPreset(1, 1, this)">1 : 1 Square</button>
-                                    <button class="ap-btn" onclick="setAspectPreset(3.5, 4.5, this)">3.5 : 4.5 ID Photo</button>
-                                    <button class="ap-btn" onclick="setAspectPreset(2.5, 3.5, this)">2.5 : 3.5 Stamp</button>
+                                    <button class="ap-btn" onclick="setAspectPreset(3.5, 4.5, this)">3.5 × 4.5 ID Photo</button>
+                                    <button class="ap-btn" onclick="setAspectPreset(2.5, 3.5, this)">2.5 × 3.5 Stamp</button>
+                                    <button class="ap-btn" onclick="setAspectPreset(4.5, 2, this)">4.5 × 2 Horizontal</button>
                                 </div>
                             </div>
                             <div style="display:grid; grid-template-columns:1fr auto 1fr; gap:8px; align-items:center; margin-top:8px;">

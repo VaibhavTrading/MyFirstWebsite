@@ -559,7 +559,7 @@
                     icon: '✂️',
                     title: 'Interactive 8-Handle Cropping + Aspect Ratio Presets',
                     fullWidth: true,
-                    bodyHtml: '<p>Cropping is the most important first step before resizing or compressing. If a full-body photograph is resized to 200 × 230 px without cropping first, the applicant’s face looks tiny and gets rejected by automated portal checks. The Crop workbench provides smooth corner/edge drag handles alongside instant aspect ratio presets (Freeform, 1:1 Square, 3.5:4.5 Passport, 2.5:3.5 Stamp, 4:3, and 16:9) plus exact dimension inputs.</p>'
+                    bodyHtml: '<p>Cropping is the most important first step before resizing or compressing. If a full-body photograph is resized to 200 × 230 px without cropping first, the applicant’s face looks tiny and gets rejected by automated portal checks. The Crop workbench provides smooth corner/edge drag handles alongside instant aspect ratio presets (Freeform, 1:1 Square, 3.5×4.5 ID Photo, 2.5×3.5 Stamp, and 4.5×2 Horizontal) plus exact dimension inputs.</p>'
                 },
                 {
                     icon: '📐',
@@ -592,10 +592,10 @@
                 intro: 'Choose a preset ratio to guarantee zero stretching when resizing next:',
                 headers: ['Crop Ratio Preset', 'Standard Equivalents', 'Recommended Use Case', 'Suggested Next Step'],
                 rows: [
-                    ['3.5 : 4.5', '35 × 45 mm / 275 × 354 px', 'Passport, SSC, IBPS, Police & Job Portraits', 'Resize in cm/px -> Compress 20–50 KB'],
+                    ['3.5 × 4.5', '35 × 45 mm / 275 × 354 px', 'Passport, SSC, IBPS, Police & Job Portraits', 'Resize in cm/px -> Compress 20–50 KB'],
                     ['1 : 1 Square', '51 × 51 mm / 600 × 600 px', 'US Visa, OCI, Profile Avatars, UPSC', 'Resize to 600×600 px -> Compress KB'],
-                    ['2.5 : 3.5', '25 × 35 mm', 'PAN Card (NSDL/UTIITSL) & Mini ID Photos', 'Resize to 2.5×3.5 cm -> Set 200 DPI'],
-                    ['4 : 3 / Freeform', 'Custom proportions', 'Signatures, thumbprints, document stamps', 'Level angle -> Brighten -> Export JPG']
+                    ['2.5 × 3.5', '25 × 35 mm', 'PAN Card (NSDL/UTIITSL) & Stamp Photos', 'Resize to 2.5×3.5 cm -> Set 200 DPI'],
+                    ['4.5 × 2', '45 × 20 mm (Horizontal)', 'PAN Signature Strip & Horizontal Stamps', 'Trim margins -> Export under 50 KB']
                 ]
             },
             steps: [
