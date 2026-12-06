@@ -465,6 +465,53 @@
         if (twTitle) twTitle.content = routeInfo.title;
         let twDesc = document.querySelector('meta[name="twitter:description"]');
         if (twDesc) twDesc.content = routeInfo.description;
+
+        updateRouteJsonLd(canonicalOverride || routeInfo.canonical || routeInfo.path || '/', routeInfo.title, routeInfo.description);
+    }
+
+    function updateRouteJsonLd(routePath, title, description) {
+        if (!window.SMARTVLE_ROUTE_GUIDES || typeof window.SMARTVLE_ROUTE_GUIDES.getSchemaData !== 'function') return;
+        const clean = normalizePath(routePath || '/');
+        if (clean === '/') return; // Preserve Homepage VideoObject + FAQPage JSON-LD
+        const ldScript = document.querySelector('script[type="application/ld+json"]');
+        if (!ldScript) return;
+        try {
+            const schemaObj = window.SMARTVLE_ROUTE_GUIDES.getSchemaData(clean, title, description);
+            ldScript.textContent = JSON.stringify(schemaObj, null, 2);
+        } catch (err) {
+            console.warn('JSON-LD update skipped:', err);
+        }
+    }
+
+    function renderRouteEditorial(routeInfo, navToken) {
+        if (!routeInfo || (routeInfo.pageId !== 'page-doc-studio' && routeInfo.pageId !== 'page-editor-studio')) return;
+        const containerId = routeInfo.pageId === 'page-doc-studio' ? 'doc-route-editorial' : 'editor-route-editorial';
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        const targetPath = normalizePath(routeInfo.path || routeInfo.canonical || '/');
+        if (container.getAttribute('data-rendered-route') === targetPath && container.innerHTML.trim().length > 100) {
+            return;
+        }
+
+        const applyGuide = function () {
+            if (typeof navToken === 'number' && navToken !== _routeNavToken) return;
+            const guidesApi = window.SMARTVLE_ROUTE_GUIDES;
+            if (!guidesApi || typeof guidesApi.getGuide !== 'function' || typeof guidesApi.renderGuideHtml !== 'function') return;
+            const guide = guidesApi.getGuide(targetPath);
+            if (!guide) return;
+            container.innerHTML = guidesApi.renderGuideHtml(guide);
+            container.setAttribute('data-rendered-route', targetPath);
+            updateRouteJsonLd(targetPath, routeInfo.title, routeInfo.description);
+        };
+
+        if (window.SMARTVLE_ROUTE_GUIDES) {
+            applyGuide();
+        } else if (window.SmartVleLibs && typeof window.SmartVleLibs.ensureFeature === 'function') {
+            window.SmartVleLibs.ensureFeature('routeGuides').then(applyGuide).catch(function (err) {
+                console.warn('Route guide load skipped:', err);
+            });
+        }
     }
 
     function updateNavHighlights(path) {
@@ -584,6 +631,7 @@
         if (targetPage) {
             updatePageHeroDetails(targetPage, route);
         }
+        renderRouteEditorial(route);
         updateMetaTags(route, route.canonical || route.path || cleanTarget);
         updateNavHighlights(cleanTarget);
 
@@ -664,6 +712,7 @@
 
         // Mount shared studio workspace or load/refresh Passport Maker cleanly
         if (route.mode === 'DOC' || route.mode === 'ID' || route.mode === 'EDITOR') {
+            renderRouteEditorial(route, navToken);
             mountStudioTool(route, navToken);
         } else if (route.mode === 'PASSPORT') {
             if (!window.SmartVleLibs || window.SmartVleLibs.isFeatureLoaded('passport')) {

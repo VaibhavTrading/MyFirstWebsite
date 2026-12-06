@@ -1240,7 +1240,17 @@
         }
 
         try {
-            const mp = getMediaPipeTasks();
+            let mp = getMediaPipeTasks();
+            if ((!mp || !mp.FilesetResolver || !mp.ImageSegmenter) && window.SmartVleLibs && typeof window.SmartVleLibs.loadMediaPipeBgRemover === 'function') {
+                setPassportStatus('Loading portrait background remover module...', 'info');
+                setPassportProgress(40);
+                try {
+                    await window.SmartVleLibs.loadMediaPipeBgRemover();
+                    mp = getMediaPipeTasks();
+                } catch (loadErr) {
+                    console.warn('[Passport Maker] MediaPipe lazy script load failed, using fallback:', loadErr);
+                }
+            }
             let segmented = false;
 
             if (mp && mp.FilesetResolver && mp.ImageSegmenter) {

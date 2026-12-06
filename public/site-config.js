@@ -81,11 +81,20 @@
                     const req = indexedDB.open(self.dbName, self.version);
                     req.onupgradeneeded = function (e) {
                         const db = e.target.result;
-                        if (!db.objectStoreNames.contains('documentData')) {
-                            db.createObjectStore('documentData', { keyPath: 'id' });
+                        if (!db.objectStoreNames.contains('projects')) {
+                            db.createObjectStore('projects', { keyPath: 'id' });
                         }
                         if (!db.objectStoreNames.contains('idCardData')) {
                             db.createObjectStore('idCardData', { keyPath: 'id' });
+                        }
+                        if (!db.objectStoreNames.contains('documentData')) {
+                            db.createObjectStore('documentData', { keyPath: 'id' });
+                        }
+                        if (!db.objectStoreNames.contains('sharedImages')) {
+                            db.createObjectStore('sharedImages', { keyPath: 'id' });
+                        }
+                        if (!db.objectStoreNames.contains('settings')) {
+                            db.createObjectStore('settings', { keyPath: 'key' });
                         }
                     };
                     req.onsuccess = function (e) {
@@ -489,6 +498,7 @@
             '/editor.js?v=20261119f'
         ],
         passport: ['/passport-maker.js?v=20261118c'],
+        routeGuides: ['/route-guides.js?v=20261202a'],
         videos: ['/videos-config.js?v=20261118a', '/tutorial-videos.js?v=20261114'],
         contextMenu: ['/context-menu.js?v=20261119d']
     };
@@ -528,6 +538,7 @@
         if (clean === '/passport-maker.js') return typeof window.renderPassportCanvas === 'function';
         if (clean === '/browser-image-compression.js') return typeof window.imageCompression === 'function';
         if (clean === '/smart-optimizer.js') return !!window.SmartOptimizationEngine;
+        if (clean === '/route-guides.js') return !!window.SMARTVLE_ROUTE_GUIDES;
         if (clean === '/context-menu.js') return !!window.__svtContextMenuInit;
         return false;
     }

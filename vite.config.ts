@@ -1,7 +1,10 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
+import { transform as esbuildTransform } from 'esbuild';
 import fs from 'fs';
 import path from 'path';
+import vm from 'vm';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -232,6 +235,50 @@ const STATIC_ROUTE_META: StaticRouteMeta[] = [
   },
 ];
 
+const TOP_LEVEL_PAGE_IDS = [
+  'page-home',
+  'page-doc-studio',
+  'page-id-studio',
+  'page-editor-studio',
+  'page-about',
+  'page-contact',
+  'page-privacy',
+  'page-terms',
+  'page-copyright',
+  'page-disclaimer',
+  'page-passport-maker',
+  'page-not-found',
+];
+
+const STUDIO_PAGE_IDS = new Set([
+  'page-doc-studio',
+  'page-id-studio',
+  'page-editor-studio',
+]);
+
+const NON_MONETIZED_COMPLIANCE_PAGES = new Set([
+  'page-about',
+  'page-contact',
+  'page-privacy',
+  'page-terms',
+  'page-copyright',
+  'page-disclaimer',
+]);
+
+const CUSTOM_PUBLIC_JS_TO_MINIFY = [
+  'site-config.js',
+  'site-router.js',
+  'route-guides.js',
+  'script.js',
+  'editor.js',
+  'passport-maker.js',
+  'smart-optimizer.js',
+  'context-menu.js',
+  'tutorial-videos.js',
+  'videos-config.js',
+  'pwa-controller.js',
+];
+
 function escapeHtmlAttr(val: string): string {
   return val
     .replace(/&/g, '&amp;')
@@ -245,6 +292,103 @@ function escapeHtmlText(val: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function findMatchingTagEnd(html: string, tagOpenStart: number, tagName: string): number {
+  const tagRegex = new RegExp(`<(/?)${tagName}(?=[\\s>/])`, 'gi');
+  tagRegex.lastIndex = tagOpenStart;
+  let depth = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(html)) !== null) {
+    if (match[1] === '/') {
+      depth--;
+      if (depth === 0) {
+        const gtIdx = html.indexOf('>', match.index);
+        return gtIdx === -1 ? match.index + match[0].length : gtIdx + 1;
+      }
+    } else {
+      depth++;
+    }
+  }
+  return -1;
+}
+
+function stripInactivePageViews(html: string, activePageId: string): string {
+  let out = html;
+  for (const pageId of TOP_LEVEL_PAGE_IDS) {
+    const startRegex = new RegExp(`<main\\s+class="page-view(?:\\s+hidden)?"\\s+id="${pageId}"[^>]*>`, 'i');
+    const match = startRegex.exec(out);
+    if (!match) continue;
+    const endIdx = findMatchingTagEnd(out, match.index, 'main');
+    if (endIdx === -1) continue;
+
+    if (pageId === activePageId) {
+      const openTag = match[0].replace(/\s+hidden\b/, '');
+      out = out.slice(0, match.index) + openTag + out.slice(match.index + match[0].length);
+    } else if (pageId === 'page-not-found') {
+      if (!/\bhidden\b/.test(match[0])) {
+        const openTag = match[0].replace('class="page-view"', 'class="page-view hidden"');
+        out = out.slice(0, match.index) + openTag + out.slice(match.index + match[0].length);
+      }
+    } else {
+      out = out.slice(0, match.index) + out.slice(endIdx);
+    }
+  }
+  return out;
+}
+
+function stripSharedStudioStore(html: string): string {
+  const startMatch = /<div\s+id="shared-studio-store"[^>]*>/i.exec(html);
+  if (!startMatch) return html;
+  const endIdx = findMatchingTagEnd(html, startMatch.index, 'div');
+  if (endIdx === -1) return html;
+  return html.slice(0, startMatch.index) + html.slice(endIdx);
+}
+
+function replaceElementInnerHtml(
+  html: string,
+  elementId: string,
+  newInnerHtml: string,
+  renderedRouteSlug: string
+): string {
+  const startMatch = new RegExp(`<div\\s+id="${elementId}"([^>]*)>`, 'i').exec(html);
+  if (!startMatch) return html;
+  const openTagEnd = startMatch.index + startMatch[0].length;
+  const fullEnd = findMatchingTagEnd(html, startMatch.index, 'div');
+  if (fullEnd === -1) return html;
+
+  const existingAttrs = startMatch[1] || '';
+  const cleanAttrs = existingAttrs.replace(/\s*data-rendered-route="[^"]*"/gi, '');
+  const newOpenTag = `<div id="${elementId}"${cleanAttrs} data-rendered-route="${escapeHtmlAttr(renderedRouteSlug)}">`;
+  const closingDiv = '</div>';
+  return (
+    html.slice(0, startMatch.index) +
+    newOpenTag +
+    '\n' +
+    newInnerHtml +
+    '\n        ' +
+    closingDiv +
+    html.slice(fullEnd)
+  );
+}
+
+function replaceHeadJsonLd(html: string, schemaObj: unknown): string {
+  if (!schemaObj) return html;
+  const jsonText = JSON.stringify(schemaObj, null, 2);
+  return html.replace(
+    /<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/i,
+    `<script type="application/ld+json">\n${jsonText}\n    </script>`
+  );
+}
+
+function stripAdsenseLoaderScript(html: string): string {
+  return html.replace(
+    /\s*<!--\s*Google AdSense Auto Ads Script\s*-->\s*<script[^>]*pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js[^>]*><\/script>/i,
+    ''
+  ).replace(
+    /\s*<script[^>]*pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js[^>]*><\/script>/i,
+    ''
+  );
 }
 
 function smartvleStaticRoutesPlugin(): Plugin {
@@ -324,14 +468,59 @@ function smartvleStaticRoutesPlugin(): Plugin {
         }
       });
     },
-    closeBundle() {
-      const docsDir = path.resolve(__dirname, 'docs');
-      const baseHtmlPath = path.join(docsDir, 'index.html');
-      if (!fs.existsSync(baseHtmlPath)) return;
+    closeBundle: {
+      order: 'pre',
+      sequential: true,
+      async handler() {
+        const docsDir = path.resolve(__dirname, 'docs');
+        const baseHtmlPath = path.join(docsDir, 'index.html');
+        if (!fs.existsSync(baseHtmlPath)) return;
+
+      // 1. Minify authoritative CSS & custom public JS files inside docs/
+      const docsCssPath = path.join(docsDir, 'style.css');
+      if (fs.existsSync(docsCssPath)) {
+        const rawCss = fs.readFileSync(docsCssPath, 'utf-8');
+        const minifiedCss = await esbuildTransform(rawCss, {
+          loader: 'css',
+          minify: true,
+        });
+        fs.writeFileSync(docsCssPath, minifiedCss.code, 'utf-8');
+      }
+
+      for (const jsFile of CUSTOM_PUBLIC_JS_TO_MINIFY) {
+        const fullJsPath = path.join(docsDir, jsFile);
+        if (!fs.existsSync(fullJsPath)) continue;
+        const rawJs = fs.readFileSync(fullJsPath, 'utf-8');
+        const minifiedJs = await esbuildTransform(rawJs, {
+          loader: 'js',
+          minify: true,
+        });
+        fs.writeFileSync(fullJsPath, minifiedJs.code, 'utf-8');
+      }
+
+      // 2. Load route-guides API for static editorial & schema generation
+      const routeGuidesPath = path.resolve(__dirname, 'public/route-guides.js');
+      let routeGuidesApi: {
+        getGuide?: (slug: string) => { containerId?: string } | null;
+        renderGuideHtml?: (spec: unknown) => string;
+        getSchemaData?: (slug: string, title: string, description: string) => unknown;
+      } | null = null;
+      if (fs.existsSync(routeGuidesPath)) {
+        const rgCode = fs.readFileSync(routeGuidesPath, 'utf-8');
+        const sandbox: Record<string, unknown> = { window: {}, module: { exports: {} } };
+        sandbox.globalThis = sandbox;
+        vm.runInNewContext(rgCode, sandbox, { filename: routeGuidesPath });
+        routeGuidesApi =
+          (sandbox.window as Record<string, unknown>)?.SMARTVLE_ROUTE_GUIDES as typeof routeGuidesApi ||
+          ((sandbox.module as { exports?: unknown })?.exports as typeof routeGuidesApi) ||
+          (sandbox.SMARTVLE_ROUTE_GUIDES as typeof routeGuidesApi) ||
+          null;
+      }
 
       const baseHtml = fs.readFileSync(baseHtmlPath, 'utf-8');
       const baseOrigin = 'https://smartvletool.in';
 
+      // 3. Emit dedicated static HTML per route with pruned inactive <main> views & route-specific content
       for (const route of STATIC_ROUTE_META) {
         const canonicalPath = route.canonical || route.slug;
         const canonicalUrl = `${baseOrigin}${canonicalPath}`;
@@ -376,15 +565,36 @@ function smartvleStaticRoutesPlugin(): Plugin {
           );
         }
 
-        // Toggle visible <main> so SSR/static crawlers see the route's main section directly
-        html = html.replace(
-          '<main class="page-view" id="page-home">',
-          '<main class="page-view hidden" id="page-home">'
-        );
-        html = html.replace(
-          `<main class="page-view hidden" id="${route.pageId}">`,
-          `<main class="page-view" id="${route.pageId}">`
-        );
+        // Mark duplicate alias routes noindex, follow to eliminate duplicate indexing
+        if (route.canonical && route.canonical !== route.slug) {
+          html = html.replace(/<\/head>/i, `    <meta name="robots" content="noindex, follow" />\n</head>`);
+        }
+
+        // Remove AdSense Auto Ads loader from pure legal/policy/contact compliance pages
+        if (NON_MONETIZED_COMPLIANCE_PAGES.has(route.pageId)) {
+          html = stripAdsenseLoaderScript(html);
+        }
+
+        // Strip inactive <main class="page-view"> blocks & keep only active view (+ 404 fallback)
+        html = stripInactivePageViews(html, route.pageId);
+
+        // Strip heavy #shared-studio-store DOM from non-studio pages
+        if (!STUDIO_PAGE_IDS.has(route.pageId)) {
+          html = stripSharedStudioStore(html);
+        }
+
+        // Inject route-specific editorial guide for Doc Studio & Image Editor sub-tools
+        if (routeGuidesApi) {
+          const guide = routeGuidesApi.getGuide ? routeGuidesApi.getGuide(canonicalPath) : null;
+          if (guide && guide.containerId && routeGuidesApi.renderGuideHtml) {
+            const guideHtml = routeGuidesApi.renderGuideHtml(guide);
+            html = replaceElementInnerHtml(html, guide.containerId, guideHtml, canonicalPath);
+          }
+          if (routeGuidesApi.getSchemaData) {
+            const schemaObj = routeGuidesApi.getSchemaData(canonicalPath, route.title, route.description);
+            html = replaceHeadJsonLd(html, schemaObj);
+          }
+        }
 
         // Update nav active links cleanly
         html = html.replace(
@@ -403,7 +613,7 @@ function smartvleStaticRoutesPlugin(): Plugin {
         const startMarker = `<main class="page-view" id="${route.pageId}">`;
         const startIdx = html.indexOf(startMarker);
         if (startIdx !== -1) {
-          const endIdx = html.indexOf('</main>', startIdx);
+          const endIdx = findMatchingTagEnd(html, startIdx, 'main');
           if (endIdx !== -1) {
             let section = html.slice(startIdx, endIdx);
             if (route.h1) {
@@ -442,9 +652,14 @@ function smartvleStaticRoutesPlugin(): Plugin {
         fs.writeFileSync(path.join(docsDir, `${cleanSlug}.html`), html, 'utf-8');
       }
 
+      // 4. Prune inactive <main> views & #shared-studio-store from Homepage docs/index.html too
+      let homeHtml = stripInactivePageViews(baseHtml, 'page-home');
+      homeHtml = stripSharedStudioStore(homeHtml);
+      fs.writeFileSync(baseHtmlPath, homeHtml, 'utf-8');
+
       const knownPathsJson = JSON.stringify(STATIC_ROUTE_META.map(r => r.slug));
 
-      // Static 404.html: only recovers known routes if a host skipped directory routing; displays genuine 404 for unknown URLs
+      // 5. Static 404.html: only recovers known routes if a host skipped directory routing; displays genuine 404 for unknown URLs
       const notFoundHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -489,10 +704,10 @@ function smartvleStaticRoutesPlugin(): Plugin {
 `;
       fs.writeFileSync(path.join(docsDir, '404.html'), notFoundHtml, 'utf-8');
 
-      // Ensure .nojekyll exists in docs/ for GitHub Pages compatibility
+      // 6. Ensure .nojekyll exists in docs/ for GitHub Pages compatibility
       fs.writeFileSync(path.join(docsDir, '.nojekyll'), '', 'utf-8');
 
-      // Ensure CNAME exists in docs/ for custom domain smartvletool.in
+      // 7. Ensure CNAME exists in docs/ for custom domain smartvletool.in
       const cnameSrc = path.resolve(__dirname, 'CNAME');
       const docsCnamePath = path.join(docsDir, 'CNAME');
       if (fs.existsSync(cnameSrc)) {
@@ -500,6 +715,41 @@ function smartvleStaticRoutesPlugin(): Plugin {
       } else {
         fs.writeFileSync(docsCnamePath, 'smartvletool.in\n', 'utf-8');
       }
+
+      syncDocsSwRevisions(docsDir);
+      },
+    },
+  };
+}
+
+function syncDocsSwRevisions(docsDir: string) {
+  const swPath = path.join(docsDir, 'sw.js');
+  if (!fs.existsSync(swPath)) return;
+  const swContent = fs.readFileSync(swPath, 'utf-8');
+  const updatedSw = swContent.replace(
+    /(\{\s*"?url"?\s*:\s*"([^"]+)"\s*,\s*"?revision"?\s*:\s*")([a-f0-9]+)("\s*\})/gi,
+    (full, prefix, url, _oldRev, suffix) => {
+      const targetFile = path.join(docsDir, url.replace(/^\/+/, ''));
+      if (!fs.existsSync(targetFile)) return full;
+      const md5 = crypto.createHash('md5').update(fs.readFileSync(targetFile)).digest('hex');
+      return `${prefix}${md5}${suffix}`;
+    }
+  );
+  if (updatedSw !== swContent) {
+    fs.writeFileSync(swPath, updatedSw, 'utf-8');
+  }
+}
+
+function smartvlePostPwaSwSyncPlugin(): Plugin {
+  return {
+    name: 'smartvle-post-pwa-sw-sync',
+    enforce: 'post',
+    closeBundle: {
+      order: 'post',
+      sequential: true,
+      handler() {
+        syncDocsSwRevisions(path.resolve(__dirname, 'docs'));
+      },
     },
   };
 }
@@ -534,6 +784,7 @@ export default defineConfig(() => {
           'script.js',
           'editor.js',
           'site-router.js',
+          'route-guides.js',
           'pwa-controller.js',
           'passport-maker.js',
           'videos-config.js',
@@ -614,6 +865,7 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      smartvlePostPwaSwSyncPlugin(),
     ],
     resolve: {
       alias: {

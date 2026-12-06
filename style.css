@@ -1973,7 +1973,8 @@ input[type="range"].color-balance-range::-moz-range-thumb {
     display: block;
 }
 
-.site-brand-text h1 {
+.site-brand-text h1,
+.site-brand-text .site-brand-title {
     margin: 0;
     font-size: 22px;
     font-weight: 900;
@@ -6795,4 +6796,83 @@ select:focus {
     pointer-events: none;
 }
 
+/* Specification & Portal Standards Tables */
+.svt-spec-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #ffffff;
+}
 
+.svt-spec-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    color: #334155;
+    text-align: left;
+    min-width: 520px;
+}
+
+.svt-spec-table thead th {
+    background: #f8fafc;
+    color: #1e1b4b;
+    font-weight: 800;
+    padding: 11px 14px;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+}
+
+.svt-spec-table tbody td {
+    padding: 11px 14px;
+    border-bottom: 1px solid #f1f5f9;
+    line-height: 1.5;
+    vertical-align: top;
+}
+
+.svt-spec-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.svt-spec-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+.svt-spec-table a {
+    color: #4338ca;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.svt-spec-table a:hover {
+    text-decoration: underline;
+}
+
+.svt-maintenance-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+    margin-top: 18px;
+}
+
+.svt-maintenance-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 16px 18px;
+}
+
+.svt-maintenance-card h4 {
+    margin: 0 0 8px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #1e1b4b;
+}
+
+.svt-maintenance-card p {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: #475569;
+}

@@ -136,16 +136,12 @@
     <!-- Centralized Domain & Site Configuration -->
     <script src="/site-config.js"></script>
 
-    <!-- External Client Libraries: OpenCV.js, jsPDF, PDF.js with graceful error handling -->
-    <script src="https://docs.opencv.org/4.5.4/opencv.js" type="text/javascript" onerror="console.warn('OpenCV.js CDN failed to load.'); window._cvLoadError = true;"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" onerror="console.warn('jsPDF CDN failed to load.'); window._jspdfLoadError = true;"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js" onerror="console.warn('PDF.js CDN failed to load.'); window._pdfjsLoadError = true;"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js" onerror="console.warn('PDF-Lib CDN failed to load.'); window._pdflibLoadError = true;"></script>
+    <!-- External Client Libraries (OpenCV.js, jsPDF, PDF.js, PDF-Lib) are loaded on demand by SmartVleLibs -->
     <!-- Google Fonts: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/style.css?v=20261119f">
+    <link rel="stylesheet" href="/style.css?v=20261202a">
     <meta name="google-site-verification" content="JaQo_PR2OLBi7F8FLGNrThAkb1twu8GiciQxHMfgRCY" />
 </head>
 <body>
@@ -157,7 +153,7 @@
             <a href="/" class="site-brand" data-link title="SMART VLE TOOL Home">
                 <div class="site-logo-icon"><img src="/assets/aistudio/SVT_Logo_ac2e6fdb.png?v=20261114e" alt="SMART VLE TOOL Logo" width="42" height="42" decoding="async" class="site-logo-img" /></div>
                 <div class="site-brand-text">
-                    <h1>SMART VLE TOOL</h1>
+                    <div class="site-brand-title">SMART VLE TOOL</div>
                     <span>Free Online Image Editing & Document Tools</span>
                 </div>
             </a>
@@ -200,7 +196,6 @@
         <div class="tool-page-layout-wrapper">
             <aside class="side-ad-space left-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -222,9 +217,9 @@
                         <span class="hero-badge-dot"></span>
                         <span>Local In-Browser Processing • Free to Use</span>
                     </div>
-                    <h2 class="hero-title">
+                    <h1 class="hero-title">
                         Free Online <span class="gradient-text">Image Editing & Document Tools</span>
-                    </h2>
+                    </h1>
                     <p class="hero-desc">
                         Core image and document editing operations are performed locally in your web browser. An active internet connection is required to load website pages, third-party libraries, and external resources.
                     </p>
@@ -242,23 +237,6 @@
                 </div>
             </div>
         </section>
-
-        <!-- Google AdSense Placeholder 1: Below Hero -->
-        <div class="adsense-wrapper">
-            <div class="adsense-card leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                <!-- center ad 728x90 -->
-                <ins class="adsbygoogle"
-                     style="display:block"
-                     data-ad-client="ca-pub-7314046797237895"
-                     data-ad-slot="2603794139"
-                     data-ad-format="auto"
-                     data-full-width-responsive="true"></ins>
-                <script>
-                     (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                </script>
-            </div>
-        </div>
 
         <!-- Section: Homepage Introduction -->
         <section class="section-wrapper bg-white" style="padding: 40px 20px; border-radius: 16px; margin: 24px auto; max-width: 1100px; border: 1px solid #f0e3e7;">
@@ -289,7 +267,7 @@
                     <!-- 1. Document Enhance Tool -->
                     <a href="/document-enhance" class="explore-tool-card" data-link data-tool-key="document-enhance">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/document_enhance_tool_2ea982eb.jpg" alt="Document Enhance Tool - Deskew, Enhance Text, Lighting and Scan Documents" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/document_enhance_tool_2ea982eb.jpg" alt="Document Enhance Tool - Deskew, Enhance Text, Lighting and Scan Documents" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">Document Enhance Tool</h3>
@@ -300,7 +278,7 @@
                     <!-- 2. ID Card Printout -->
                     <a href="/id-card-print" class="explore-tool-card" data-link data-tool-key="id-card-printout">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/id_card_print_fd5b6cdf.jpg" alt="ID Card Printout - Crop Front and Back ID Cards on A4 Paper" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/id_card_print_fd5b6cdf.jpg" alt="ID Card Printout - Crop Front and Back ID Cards on A4 Paper" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">ID Card Printout</h3>
@@ -311,7 +289,7 @@
                     <!-- 3. Photo & Signature Resizer -->
                     <a href="/photo-resize" class="explore-tool-card" data-link data-tool-key="photo-signature-resizer">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/photo_sign_resizer_c8c210fc.jpg" alt="Photo and Signature Resizer - Resize Photo and Signature for Forms" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/photo_sign_resizer_c8c210fc.jpg" alt="Photo and Signature Resizer - Resize Photo and Signature for Forms" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">Photo &amp; Signature Resizer</h3>
@@ -322,7 +300,7 @@
                     <!-- 4. Passport Photo Maker -->
                     <a href="/passport-photo-maker" class="explore-tool-card" data-link data-tool-key="passport-photo-maker">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/passport_photo_maker_bcceb724.jpg" alt="Passport Photo Maker - Remove Background and Create Passport Photos" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/passport_photo_maker_bcceb724.jpg" alt="Passport Photo Maker - Remove Background and Create Passport Photos" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">Passport Photo Maker</h3>
@@ -333,7 +311,7 @@
                     <!-- 5. Image Compress -->
                     <a href="/image-compress" class="explore-tool-card" data-link data-tool-key="image-compress">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/image_compress_33297c13.jpg" alt="Image Compress - Reduce Image File Size in KB with High Quality" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/image_compress_33297c13.jpg" alt="Image Compress - Reduce Image File Size in KB with High Quality" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">Image Compress</h3>
@@ -344,7 +322,7 @@
                     <!-- 6. Image to PDF -->
                     <a href="/image-to-pdf" class="explore-tool-card" data-link data-tool-key="image-to-pdf">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/image_to_pdf_8b1aabcf.jpg" alt="Image to PDF - Merge Multiple JPG and PNG Images into PDF" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/image_to_pdf_8b1aabcf.jpg" alt="Image to PDF - Merge Multiple JPG and PNG Images into PDF" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">Image to PDF</h3>
@@ -355,7 +333,7 @@
                     <!-- 7. Format Converter -->
                     <a href="/image-convert" class="explore-tool-card" data-link data-tool-key="format-converter">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/Format_Converter_b8d9f5b1.jpg" alt="Format Converter - Convert Images Between JPG, PNG and WEBP" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/Format_Converter_b8d9f5b1.jpg" alt="Format Converter - Convert Images Between JPG, PNG and WEBP" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">Format Converter</h3>
@@ -366,7 +344,7 @@
                     <!-- 8. PDF Organizer -->
                     <a href="/pdf-compress" class="explore-tool-card" data-link data-tool-key="pdf-organizer">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/pdf_origenizer_1e52bf95.jpg" alt="PDF Organizer - Reorder, Rotate, Merge and Compress PDF Pages" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/pdf_origenizer_1e52bf95.jpg" alt="PDF Organizer - Reorder, Rotate, Merge and Compress PDF Pages" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">PDF Organizer</h3>
@@ -377,7 +355,7 @@
                     <!-- 9. PDF Watermark -->
                     <a href="/pdf-watermark" class="explore-tool-card" data-link data-tool-key="watermark-add">
                         <div class="explore-tool-thumb-box">
-                            <img src="/assets/aistudio/watermark_add_aef1133d.jpg" alt="PDF Watermark - Stamp Custom Text & Logo Watermarks Across PDF Pages" width="800" height="447" loading="eager" decoding="async" class="explore-tool-thumb-img" />
+                            <img src="/assets/aistudio/watermark_add_aef1133d.jpg" alt="PDF Watermark - Stamp Custom Text & Logo Watermarks Across PDF Pages" width="800" height="447" loading="lazy" decoding="async" class="explore-tool-thumb-img" />
                         </div>
                         <div class="explore-tool-card-footer">
                             <h3 class="explore-tool-title">PDF Watermark</h3>
@@ -508,8 +486,8 @@
                     <!-- Video 1: Document Scanner -->
                     <article class="tutorial-video-card" data-video-id="document-scanner">
                         <div class="tutorial-video-frame">
-                            <video class="tutorial-video-player" controls preload="metadata" playsinline poster="/videos/document-scanner-poster.jpg">
-                                <source src="/videos/document-scanner.mp4" type="video/mp4">
+                            <video class="tutorial-video-player" controls preload="none" playsinline poster="/videos/document-scanner-poster.jpg">
+                                <source data-src="/videos/document-scanner.mp4" type="video/mp4">
                             </video>
                             <div class="tutorial-play-overlay" role="button" tabindex="0" aria-label="Play Document Scanner Tutorial Video">
                                 <button type="button" class="tutorial-play-btn" aria-label="Play video">
@@ -531,8 +509,8 @@
                     <!-- Video 2: ID Card Scanner -->
                     <article class="tutorial-video-card" data-video-id="id-card-scanner">
                         <div class="tutorial-video-frame">
-                            <video class="tutorial-video-player" controls preload="metadata" playsinline poster="/videos/id-card-scanner-poster.jpg">
-                                <source src="/videos/id-card-scanner.mp4" type="video/mp4">
+                            <video class="tutorial-video-player" controls preload="none" playsinline poster="/videos/id-card-scanner-poster.jpg">
+                                <source data-src="/videos/id-card-scanner.mp4" type="video/mp4">
                             </video>
                             <div class="tutorial-play-overlay" role="button" tabindex="0" aria-label="Play ID Card Scanner Tutorial Video">
                                 <button type="button" class="tutorial-play-btn" aria-label="Play video">
@@ -554,8 +532,8 @@
                     <!-- Video 3: Image Editing Tools -->
                     <article class="tutorial-video-card" data-video-id="image-editing-tools">
                         <div class="tutorial-video-frame">
-                            <video class="tutorial-video-player" controls preload="metadata" playsinline poster="/videos/image-editing-tools-poster.jpg">
-                                <source src="/videos/image-editing-tools.mp4" type="video/mp4">
+                            <video class="tutorial-video-player" controls preload="none" playsinline poster="/videos/image-editing-tools-poster.jpg">
+                                <source data-src="/videos/image-editing-tools.mp4" type="video/mp4">
                             </video>
                             <div class="tutorial-play-overlay" role="button" tabindex="0" aria-label="Play Image Editing Tools Tutorial Video">
                                 <button type="button" class="tutorial-play-btn" aria-label="Play video">
@@ -660,13 +638,103 @@
                         <li><strong>Retain original backups:</strong> Always keep your unedited camera originals before applying destructive transformations or heavy compression.</li>
                     </ul>
                 </article>
+
+                <!-- Article 4: Portal & Print Dimension Reference Table -->
+                <article class="info-article-card">
+                    <h3>4. Standard Document, Photo &amp; Signature Dimension Reference (300 DPI)</h3>
+                    <p>
+                        Before uploading documents or printing sheets, match the physical and pixel dimensions required by your target portal. Below is a practical engineering reference chart showing exact pixel dimensions at standard 300 DPI alongside the dedicated SMART VLE TOOL utility for each job:
+                    </p>
+                    <div class="svt-spec-table-wrap">
+                        <table class="svt-spec-table">
+                            <thead>
+                                <tr>
+                                    <th>Document / Portal Requirement</th>
+                                    <th>Physical Dimensions</th>
+                                    <th>300 DPI Pixel Equivalent</th>
+                                    <th>Typical Size Limit</th>
+                                    <th>Recommended Tool</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>Indian Passport / Exam Photo</td>
+                                    <td>3.5 × 4.5 cm (35 × 45 mm)</td>
+                                    <td>413 × 531 px</td>
+                                    <td>20 KB – 100 KB (JPG)</td>
+                                    <td><a href="/passport-photo-maker" data-link>Passport Photo Maker</a></td>
+                                </tr>
+                                <tr>
+                                    <td>US Visa / OCI / 2×2 Portrait</td>
+                                    <td>2.0 × 2.0 inch (51 × 51 mm)</td>
+                                    <td>600 × 600 px</td>
+                                    <td>Up to 240 KB (JPG)</td>
+                                    <td><a href="/passport-photo-maker" data-link>Passport Photo Maker</a></td>
+                                </tr>
+                                <tr>
+                                    <td>PAN Card Application Photo</td>
+                                    <td>2.5 × 3.5 cm (25 × 35 mm)</td>
+                                    <td>295 × 413 px</td>
+                                    <td>Under 50 KB (200–300 DPI)</td>
+                                    <td><a href="/photo-resize" data-link>Photo Resizer</a></td>
+                                </tr>
+                                <tr>
+                                    <td>Scanned Signature Strip</td>
+                                    <td>3.5 × 1.5 cm / 4.5 × 2.0 cm</td>
+                                    <td>413 × 177 px / 531 × 236 px</td>
+                                    <td>10 KB – 20 KB (JPG)</td>
+                                    <td><a href="/image-compress" data-link>Image Compress KB</a></td>
+                                </tr>
+                                <tr>
+                                    <td>ID Card Print Layout (ISO ID-1)</td>
+                                    <td>85.6 × 53.98 mm (Front &amp; Back)</td>
+                                    <td>1011 × 638 px per side</td>
+                                    <td>A4 Actual Size (100% Scale)</td>
+                                    <td><a href="/id-card-print" data-link>ID Card Studio</a></td>
+                                </tr>
+                                <tr>
+                                    <td>Multi-Page Certificate Bundle</td>
+                                    <td>A4 Portrait (210 × 297 mm)</td>
+                                    <td>1240 × 1754 px (150 DPI)</td>
+                                    <td>100 KB – 2 MB (PDF)</td>
+                                    <td><a href="/image-to-pdf" data-link>Images to PDF</a></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <!-- Article 5: Ongoing Maintenance & Engineering Architecture -->
+                <article class="info-article-card">
+                    <h3>5. Platform Architecture, Curation &amp; Ongoing Maintenance Standards</h3>
+                    <p>
+                        SMART VLE TOOL is actively maintained as a multi-route static utility suite hosted over HTTPS on GitHub Pages (<code>smartvletool.in</code>). Each standalone tool route publishes dedicated instructions, calibrated parameters, and direct in-browser execution:
+                    </p>
+                    <div class="svt-maintenance-grid">
+                        <div class="svt-maintenance-card">
+                            <h5>Local WebAssembly &amp; Canvas Pipeline</h5>
+                            <p>Image resizing, target-KB compression, OpenCV 4-corner perspective correction, PDF parsing, and PDF-Lib watermarking run directly inside browser memory.</p>
+                        </div>
+                        <div class="svt-maintenance-card">
+                            <h5>Exact 300 DPI &amp; JPEG Density Calibration</h5>
+                            <p>Compressed JPEGs preserve custom DPI metadata (e.g., 300 DPI JFIF headers) and binary-search file sizing so government and exam portal validators accept uploads cleanly.</p>
+                        </div>
+                        <div class="svt-maintenance-card">
+                            <h5>Cross-Tool Studio Continuity</h5>
+                            <p>Seamless IndexedDB session persistence and one-click "Send To" transfers connect Passport Maker, Document Studio, ID Card Studio, and Image Editor.</p>
+                        </div>
+                        <div class="svt-maintenance-card">
+                            <h5>Clear Operational Transparency</h5>
+                            <p>Full <a href="/privacy-policy" data-link>Privacy &amp; Data Control</a>, <a href="/terms-and-conditions" data-link>Terms</a>, <a href="/copyright-policy" data-link>Copyright</a>, and direct support at <code>customer@smartvletool.in</code>.</p>
+                        </div>
+                    </div>
+                </article>
             </div>
         </section>
 
         <!-- Google AdSense Placeholder 2: Between Sections -->
         <div class="adsense-wrapper">
             <div class="adsense-card leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                 <!-- center ad 728x90 -->
                 <ins class="adsbygoogle"
                      style="display:block"
@@ -808,7 +876,6 @@
         <!-- Google AdSense Placeholder 3: Above Footer -->
         <div class="adsense-wrapper">
             <div class="adsense-card leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                 <!-- center ad 728x90 -->
                 <ins class="adsbygoogle"
                      style="display:block"
@@ -824,7 +891,6 @@
     </div>
             <aside class="side-ad-space right-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -847,7 +913,6 @@
         <div class="tool-page-layout-wrapper">
             <aside class="side-ad-space left-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -891,23 +956,6 @@
             </div>
         </div>
 
-        <!-- Section 2: Advertisement Placement -->
-        <div class="adsense-wrapper">
-            <div class="adsense-card tool-top-ad leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                <!-- center ad 728x90 -->
-                <ins class="adsbygoogle"
-                     style="display:block"
-                     data-ad-client="ca-pub-7314046797237895"
-                     data-ad-slot="2603794139"
-                     data-ad-format="auto"
-                     data-full-width-responsive="true"></ins>
-                <script>
-                     (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                </script>
-            </div>
-        </div>
-
         <!-- Section 3: ACTUAL WORKING TOOL -->
         <section class="tool-live-section" id="tool-stage-doc" aria-label="Document Studio Live Working Editor">
             <!-- Shared Studio Workspace mounted here -->
@@ -916,7 +964,6 @@
         <!-- Section 4: Advertisement Below Editor -->
         <div class="adsense-wrapper">
             <div class="adsense-card tool-bottom-ad leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                 <!-- center ad 728x90 -->
                 <ins class="adsbygoogle"
                      style="display:block"
@@ -930,6 +977,7 @@
             </div>
         </div>
 
+        <div id="doc-route-editorial">
         <!-- Section 5: Detailed Tool Information -->
         <section class="section-wrapper bg-light">
             <div class="container-wide">
@@ -1214,10 +1262,10 @@
                 </div>
             </div>
         </section>
+        </div>
     </div>
             <aside class="side-ad-space right-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -1240,7 +1288,6 @@
         <div class="tool-page-layout-wrapper">
             <aside class="side-ad-space left-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -1285,23 +1332,6 @@
             </div>
         </section>
 
-        <!-- Section 2: Smart Advertisement Placement (Top Leaderboard) -->
-        <div class="adsense-wrapper">
-            <div class="adsense-card tool-top-ad leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                <!-- center ad 728x90 -->
-                <ins class="adsbygoogle"
-                     style="display:block"
-                     data-ad-client="ca-pub-7314046797237895"
-                     data-ad-slot="2603794139"
-                     data-ad-format="auto"
-                     data-full-width-responsive="true"></ins>
-                <script>
-                     (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                </script>
-            </div>
-        </div>
-
         <!-- Section 3: ACTUAL WORKING TOOL (Live Embedded ID Card Studio Workspace) -->
         <section class="tool-live-section" id="tool-stage-id" aria-label="ID Card Studio Live Working Editor">
             <!-- Studio workspace will be mounted here automatically by MonuRouter.mountStudioTool -->
@@ -1310,7 +1340,6 @@
         <!-- Section 4: Smart Advertisement Below Editor -->
         <div class="adsense-wrapper">
             <div class="adsense-card tool-bottom-ad leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                 <!-- center ad 728x90 -->
                 <ins class="adsbygoogle"
                      style="display:block"
@@ -1415,9 +1444,49 @@
                             <h4>Technical Limitations</h4>
                         </div>
                         <ul>
-                            <li><strong>Microtext & Hologram Replication:</strong> In-browser processing cannot digitally reconstruct unreadable microprinted serial numbers or optical holograms.</li>
+                            <li><strong>Microtext &amp; Hologram Replication:</strong> In-browser processing cannot digitally reconstruct unreadable microprinted serial numbers or optical holograms.</li>
                             <li><strong>Physical Card Thickness:</strong> Printing on standard A4 paper produces paper prints; laminating pouches or specialized PVC card trays are required for rigid cards.</li>
                         </ul>
+                    </div>
+
+                    <div class="tool-info-card full-width">
+                        <div class="tool-info-card-header">
+                            <span class="tool-info-card-icon">📏</span>
+                            <h4>ISO/IEC 7810 ID-1 &amp; A4 Print Calibration Reference</h4>
+                        </div>
+                        <p>Standard specifications used by ID Card Studio when generating single-card or front-and-back dual printouts on A4 (210 × 297 mm) paper:</p>
+                        <div class="svt-spec-table-wrap">
+                            <table class="svt-spec-table">
+                                <thead>
+                                    <tr>
+                                        <th>Layout Mode</th>
+                                        <th>Card Dimensions</th>
+                                        <th>300 DPI Pixel Matrix</th>
+                                        <th>Sheet Arrangement &amp; Printer Rule</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td>Horizontal Standard (CR80)</td>
+                                        <td>85.60 × 53.98 mm (3.370 × 2.125 in)</td>
+                                        <td>1011 × 638 px per side</td>
+                                        <td>Front (Slot 1) + Back (Slot 2) aligned with scissor trim crosshairs at 100% scale</td>
+                                    </tr>
+                                    <tr>
+                                        <td>Vertical ID Badge</td>
+                                        <td>53.98 × 85.60 mm (2.125 × 3.370 in)</td>
+                                        <td>638 × 1011 px per side</td>
+                                        <td>Portrait student, office &amp; conference badges centered evenly on A4 sheet</td>
+                                    </tr>
+                                    <tr>
+                                        <td>Single Card Centered</td>
+                                        <td>85.60 × 53.98 mm (Slot 1 Only)</td>
+                                        <td>1011 × 638 px</td>
+                                        <td>Single card placement avoiding edge clipping on inkjet &amp; laser printers</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1552,6 +1621,16 @@
                             <p>When the browser print dialog opens, set the paper size to A4, select 100% Scale (or "Actual Size"), and ensure "Fit to Printable Area" is disabled so the card prints at standard physical dimensions.</p>
                         </div>
                     </div>
+
+                    <div class="faq-item">
+                        <button type="button" class="faq-question-btn" aria-expanded="false">
+                            <span>How does Saved ID Sets help print multiple customer cards cleanly?</span>
+                            <span class="faq-toggle-icon">▼</span>
+                        </button>
+                        <div class="faq-answer-pane">
+                            <p>Clicking "Save Pair to Sets" stores both Slot 1 and Slot 2 card sides together inside your browser's local IndexedDB bucket so you can reload, adjust trim marks, or reprint previous pairs instantly during a busy workday.</p>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>
@@ -1593,7 +1672,6 @@
     </div>
             <aside class="side-ad-space right-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -1616,7 +1694,6 @@
         <div class="tool-page-layout-wrapper">
             <aside class="side-ad-space left-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -1661,23 +1738,6 @@
             </div>
         </section>
 
-        <!-- Section 2: Smart Advertisement Placement (Top Leaderboard) -->
-        <div class="adsense-wrapper">
-            <div class="adsense-card tool-top-ad leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                <!-- center ad 728x90 -->
-                <ins class="adsbygoogle"
-                     style="display:block"
-                     data-ad-client="ca-pub-7314046797237895"
-                     data-ad-slot="2603794139"
-                     data-ad-format="auto"
-                     data-full-width-responsive="true"></ins>
-                <script>
-                     (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                </script>
-            </div>
-        </div>
-
         <!-- Section 3: ACTUAL WORKING TOOL (Live Embedded Image Editor Workspace) -->
         <section class="tool-live-section" id="tool-stage-editor" aria-label="Image Editor Live Working Editor">
             <!-- Studio workspace will be mounted here automatically by MonuRouter.mountStudioTool -->
@@ -1686,7 +1746,6 @@
         <!-- Section 4: Smart Advertisement Below Editor -->
         <div class="adsense-wrapper">
             <div class="adsense-card tool-bottom-ad leaderboard">
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                 <!-- center ad 728x90 -->
                 <ins class="adsbygoogle"
                      style="display:block"
@@ -1700,6 +1759,7 @@
             </div>
         </div>
 
+        <div id="editor-route-editorial">
         <!-- Section 5: Detailed Tool Information -->
         <section class="section-wrapper bg-light">
             <div class="container-wide">
@@ -1964,10 +2024,10 @@
                 </div>
             </div>
         </section>
+        </div>
     </div>
             <aside class="side-ad-space right-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -1988,21 +2048,6 @@
          =================================================================== -->
     <main class="page-view hidden" id="page-about">
         <div class="tool-page-layout-wrapper">
-            <aside class="side-ad-space left-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
             <div class="central-tool-content">
         <div class="legal-page-header">
             <div class="container-narrow">
@@ -2072,6 +2117,23 @@
             </section>
 
             <section class="legal-section">
+                <h2>Engineering Quality &amp; Ongoing Maintenance</h2>
+                <p>
+                    Every studio tool on SMART VLE TOOL runs core document enhancement, OpenCV perspective correction, target-KB compression, PDF merging, and portrait background segmentation locally inside the user's browser. We maintain dedicated route URLs with calibrated 300 DPI defaults, IndexedDB session recovery, and regular bug fixes informed by user feedback.
+                </p>
+                <div class="svt-maintenance-grid">
+                    <div class="svt-maintenance-card">
+                        <h5>Client-Side Processing Pipeline</h5>
+                        <p>HTML5 Canvas, OpenCV.js WebAssembly, PDF.js, jsPDF, and PDF-Lib execute directly in browser memory without upload queues.</p>
+                    </div>
+                    <div class="svt-maintenance-card">
+                        <h5>Direct Support &amp; Accountability</h5>
+                        <p>Questions, broken edge-case reports, and feature requests are reviewed at <a href="mailto:customer@smartvletool.in">customer@smartvletool.in</a>.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="legal-section">
                 <h2>Our Approach</h2>
                 <p>
                     We believe everyday digital work should not be unnecessarily complicated.
@@ -2098,21 +2160,6 @@
             </div>
         </div>
     </div>
-            <aside class="side-ad-space right-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
         </div>
     </main>
 
@@ -2121,21 +2168,6 @@
          =================================================================== -->
     <main class="page-view hidden" id="page-contact">
         <div class="tool-page-layout-wrapper">
-            <aside class="side-ad-space left-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
             <div class="central-tool-content">
         <div class="legal-page-header">
             <div class="container-narrow">
@@ -2221,22 +2253,34 @@
                 </div>
             </div>
         </div>
-    </div>
-            <aside class="side-ad-space right-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
+
+        <div class="legal-document-body" style="padding-top: 0;">
+            <section class="legal-section">
+                <h2>Support Scope &amp; Troubleshooting Guide</h2>
+                <p>
+                    Our support desk assists users with browser compatibility questions, PDF compilation or image compression edge cases, printing scale calibration, privacy data deletion inquiries, and copyright/DMCA notices across every route on SMART VLE TOOL.
+                </p>
+                <div class="svt-maintenance-grid">
+                    <div class="svt-maintenance-card">
+                        <h5>Bug Report Checklist</h5>
+                        <p>Please mention the exact tool URL (for example, <code>/image-to-pdf</code> or <code>/passport-photo-maker</code>), your browser &amp; OS (Chrome on Android, Edge on Windows, Safari on macOS), and the input file type &amp; approximate file size.</p>
+                    </div>
+                    <div class="svt-maintenance-card">
+                        <h5>Privacy Before Sending Samples</h5>
+                        <p>Do not attach sensitive identity cards, PAN copies, bank statements, or personal mark sheets when emailing bug reports. Describe the layout or pixel issue with a dummy sample image instead.</p>
+                    </div>
+                    <div class="svt-maintenance-card">
+                        <h5>Quick Self-Service Fixes</h5>
+                        <p>If a file session appears stuck after switching tabs, visit <a href="/privacy-policy" data-link>Privacy &amp; Data Control</a> to clear cached IndexedDB sessions or click Reset inside the active studio toolbar.</p>
+                    </div>
+                    <div class="svt-maintenance-card">
+                        <h5>Feature &amp; Portal Preset Requests</h5>
+                        <p>Let us know if a state exam, scholarship portal, or university admission form uses new photo/PDF KB thresholds or physical millimeter sizes you would like added to our presets.</p>
+                    </div>
                 </div>
-            </aside>
+            </section>
+        </div>
+    </div>
         </div>
     </main>
 
@@ -2245,21 +2289,6 @@
          =================================================================== -->
     <main class="page-view hidden" id="page-privacy">
         <div class="tool-page-layout-wrapper">
-            <aside class="side-ad-space left-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
             <div class="central-tool-content">
         <div class="legal-page-header">
             <div class="container-narrow">
@@ -2431,21 +2460,6 @@
             </section>
         </div>
     </div>
-            <aside class="side-ad-space right-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
         </div>
     </main>
 
@@ -2474,21 +2488,6 @@
          =================================================================== -->
     <main class="page-view hidden" id="page-terms">
         <div class="tool-page-layout-wrapper">
-            <aside class="side-ad-space left-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
             <div class="central-tool-content">
         <div class="legal-page-header">
             <div class="container-narrow">
@@ -2648,21 +2647,6 @@
             </section>
         </div>
     </div>
-            <aside class="side-ad-space right-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
         </div>
     </main>
 
@@ -2671,21 +2655,6 @@
          =================================================================== -->
     <main class="page-view hidden" id="page-copyright">
         <div class="tool-page-layout-wrapper">
-            <aside class="side-ad-space left-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
             <div class="central-tool-content">
         <div class="legal-page-header">
             <div class="container-narrow">
@@ -2727,23 +2696,28 @@
                 </ul>
                 <p>Direct all copyright inquiries to: <a href="mailto:customer@smartvletool.in">customer@smartvletool.in</a>.</p>
             </section>
+            <section class="legal-section">
+                <h2>4. Counter-Notification Procedure</h2>
+                <p>
+                    If you believe material hosted on SMART VLE TOOL was removed or restricted in error, you may submit a signed counter-notification containing identification of the removed item, your contact details, and a statement under penalty of perjury that the restriction resulted from misidentification or mistake. All copyright and counter-notification correspondence should be directed to <a href="mailto:customer@smartvletool.in">customer@smartvletool.in</a>.
+                </p>
+            </section>
+
+            <section class="legal-section">
+                <h2>5. Platform Intellectual Property &amp; Open-Source Libraries</h2>
+                <p>
+                    All original page layouts, brand logos, tutorial guides, comparison tables, stylesheets, and custom tool logic published on SMART VLE TOOL remain protected copyright material of SMART VLE TOOL. Client-side processing also leverages respected open-source web libraries—including OpenCV.js, PDF.js, jsPDF, PDF-Lib, MediaPipe Tasks Vision, and browser-image-compression—strictly in compliance with their respective Apache 2.0 and MIT licenses.
+                </p>
+            </section>
+
+            <section class="legal-section">
+                <h2>6. Responsible Watermark &amp; Document Usage</h2>
+                <p>
+                    Our PDF Watermark and Document Studio features are built for adding ownership marks, educational institute branding, draft labels, and "Submitted for KYC Only" protective stamps onto documents you own or are authorized to share. Users agree never to employ these utilities to obscure rightful copyright attribution or forge third-party credentials.
+                </p>
+            </section>
         </div>
     </div>
-            <aside class="side-ad-space right-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
         </div>
     </main>
 
@@ -2752,21 +2726,6 @@
          =================================================================== -->
     <main class="page-view hidden" id="page-disclaimer">
         <div class="tool-page-layout-wrapper">
-            <aside class="side-ad-space left-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
             <div class="central-tool-content">
         <div class="legal-page-header">
             <div class="container-narrow">
@@ -2808,23 +2767,28 @@
                     Users must independently inspect and verify that edited documents, ID card prints, and PDFs satisfy the exact guidelines and specifications required by any receiving institution or authority before official submission.
                 </p>
             </section>
+            <section class="legal-section">
+                <h2>5. Automated Portrait Background Segmentation Notice</h2>
+                <p>
+                    Passport Photo Maker uses automated browser-side subject segmentation models to separate subjects from plain backgrounds. Complex hairstyles, eyewear reflections, or clothing matching wall colors may produce minor edge halos. Users should visually inspect every cropped photo before submitting formal passport, visa, or recruitment applications.
+                </p>
+            </section>
+
+            <section class="legal-section">
+                <h2>6. PDF Rasterization &amp; Digital Signature Integrity</h2>
+                <p>
+                    Compressing PDF files or re-encoding PDF pages to meet strict KB upload portals converts vector PDF pages into optimized rasterized page images. If your document carries cryptographic digital signatures (such as signed e-Aadhaar certificates or digitally signed court decrees), re-compressing the PDF removes embedded cryptographic validation signatures—always check whether a portal requires an unaltered signed PDF.
+                </p>
+            </section>
+
+            <section class="legal-section">
+                <h2>7. Physical Print Calibration &amp; Printer Settings</h2>
+                <p>
+                    Physical card and passport sheet accuracy on A4 or 4 × 6 inch paper depends on your local printer driver scaling. Always choose <strong>100% / Actual Size</strong> in your print dialog and measure test printouts when exact millimeter tolerances are mandatory.
+                </p>
+            </section>
         </div>
     </div>
-            <aside class="side-ad-space right-ad" aria-label="Advertisement">
-                <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                    <!-- Side ad 160x600 -->
-                    <ins class="adsbygoogle"
-                         style="display:block"
-                         data-ad-client="ca-pub-7314046797237895"
-                         data-ad-slot="5107823499"
-                         data-ad-format="auto"
-                         data-full-width-responsive="true"></ins>
-                    <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                    </script>
-                </div>
-            </aside>
         </div>
     </main>
 
@@ -2835,7 +2799,6 @@
         <div class="tool-page-layout-wrapper">
             <aside class="side-ad-space left-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -2867,28 +2830,11 @@
                                 <button type="button" class="btn-primary-hero" onclick="MonuRouter.openStudioWorkspace('PASSPORT')">
                                     <span>🚀 Open Passport Maker Workspace</span>
                                 </button>
-                                <a href="#passport-technical-overview" class="btn-secondary-hero">
+                                <a href="#passport-tutorial" class="btn-secondary-hero">
                                     <span>📖 Jump to Step-by-Step Guide</span>
                                 </a>
                             </div>
                         </div>
-                    </div>
-                </div>
-
-                <!-- Landscape Ad Placeholder -->
-                <div class="adsense-wrapper">
-                    <div class="adsense-card leaderboard">
-                        <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
-                        <!-- center ad 728x90 -->
-                        <ins class="adsbygoogle"
-                             style="display:block"
-                             data-ad-client="ca-pub-7314046797237895"
-                             data-ad-slot="2603794139"
-                             data-ad-format="auto"
-                             data-full-width-responsive="true"></ins>
-                        <script>
-                             (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
-                        </script>
                     </div>
                 </div>
 
@@ -3136,7 +3082,6 @@
                 <!-- Bottom Ad Placeholder -->
                 <div class="adsense-wrapper">
                     <div class="adsense-card leaderboard">
-                        <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                         <!-- center ad 728x90 -->
                         <ins class="adsbygoogle"
                              style="display:block"
@@ -3245,6 +3190,183 @@
                                     <li><strong>Original Photo Sharpness:</strong> Heavily blurred or very low-resolution portraits cannot be enhanced beyond the detail present in the source file.</li>
                                 </ul>
                             </div>
+
+                            <div class="tool-info-card full-width">
+                                <div class="tool-info-card-header">
+                                    <span class="tool-info-card-icon">📐</span>
+                                    <h4>Passport, Visa &amp; PAN Photo Dimensions Reference (300 DPI)</h4>
+                                </div>
+                                <p>Exact physical size presets built into Passport Photo Maker alongside their 300 DPI pixel outputs and typical print capacity:</p>
+                                <div class="svt-spec-table-wrap">
+                                    <table class="svt-spec-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Preset Name</th>
+                                                <th>Physical Size</th>
+                                                <th>300 DPI Pixels</th>
+                                                <th>Recommended Backdrop &amp; Typical Capacity</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td>Standard Passport (India / UK / EU / SSC)</td>
+                                                <td>3.5 × 4.5 cm (35 × 45 mm)</td>
+                                                <td>413 × 531 px</td>
+                                                <td>Pure White / Light Slate • 8 photos per 4×6 or 30+ on A4</td>
+                                            </tr>
+                                            <tr>
+                                                <td>US Visa / OCI / DV Lottery</td>
+                                                <td>2.0 × 2.0 inch (50.8 × 50.8 mm)</td>
+                                                <td>600 × 600 px</td>
+                                                <td>Pure White (#FFFFFF) • 2–6 photos per 4×6 sheet</td>
+                                            </tr>
+                                            <tr>
+                                                <td>Stamp Size Portrait</td>
+                                                <td>3.0 × 4.0 cm (30 × 40 mm)</td>
+                                                <td>354 × 472 px</td>
+                                                <td>White or Sky Blue • Compact ID badges &amp; admit cards</td>
+                                            </tr>
+                                            <tr>
+                                                <td>PAN Card / Mini ID Photo</td>
+                                                <td>2.5 × 3.5 cm (25 × 35 mm)</td>
+                                                <td>295 × 413 px</td>
+                                                <td>Plain White / Light Studio • Transfer to Image Editor for &lt;50 KB</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Section: Collapsible Step-by-Step Guide -->
+                <section class="section-wrapper" id="passport-tutorial">
+                    <div class="container-narrow">
+                        <details class="tutorial-collapse-card" id="tutorial-collapse-passport">
+                            <summary class="tutorial-collapse-header">
+                                <div class="tutorial-collapse-title-group">
+                                    <div class="tutorial-badge-icon">📖</div>
+                                    <div>
+                                        <h3 class="tutorial-collapse-heading">How to Create &amp; Print Passport Photos</h3>
+                                        <p class="tutorial-collapse-sub">Click to expand our 6-step guide (the live Passport Maker workspace is ready above)</p>
+                                    </div>
+                                </div>
+                                <span class="tutorial-chevron">▼</span>
+                            </summary>
+                            <div class="tutorial-collapse-content">
+                                <div class="tutorial-container">
+                                    <div class="step-card">
+                                        <div class="step-number-badge">1</div>
+                                        <div class="step-content">
+                                            <h4>Upload a Front-Facing Portrait Photo</h4>
+                                            <p>Click "Select Photo from Device" or drop a JPG, PNG, or WEBP portrait taken in even front daylight.</p>
+                                        </div>
+                                    </div>
+                                    <div class="step-card">
+                                        <div class="step-number-badge">2</div>
+                                        <div class="step-content">
+                                            <h4>Choose Country / Exam Size Preset</h4>
+                                            <p>Pick 3.5 × 4.5 cm, 2 × 2 inch, 3 × 4 cm, 2.5 × 3.5 cm, or enter custom cm/mm/inch/px dimensions at 300 DPI.</p>
+                                        </div>
+                                    </div>
+                                    <div class="step-card">
+                                        <div class="step-number-badge">3</div>
+                                        <div class="step-content">
+                                            <h4>Frame Head &amp; Shoulders</h4>
+                                            <p>Drag the portrait inside the crop viewport and slide Crop Zoom until eyes and shoulders sit cleanly centered, then tick "Lock Image Drag".</p>
+                                        </div>
+                                    </div>
+                                    <div class="step-card">
+                                        <div class="step-number-badge">4</div>
+                                        <div class="step-content">
+                                            <h4>Remove Background &amp; Pick Studio Color</h4>
+                                            <p>Switch to "2. Background Remove", click "Remove Background", and choose White, Light Slate, Sky Blue, Beige, or a custom color swatch.</p>
+                                        </div>
+                                    </div>
+                                    <div class="step-card">
+                                        <div class="step-number-badge">5</div>
+                                        <div class="step-content">
+                                            <h4>Retouch Subject Exposure &amp; Color Balance</h4>
+                                            <p>Open "3. Adjustment" to balance brightness, contrast, midtones/gamma, or Cyan–Red / Yellow–Blue warmth without tinting the pure studio background.</p>
+                                        </div>
+                                    </div>
+                                    <div class="step-card">
+                                        <div class="step-number-badge">6</div>
+                                        <div class="step-content">
+                                            <h4>Download Single Photo or Print Multi-Photo Sheet</h4>
+                                            <p>Click "Download Photo" for single digital upload (or "Send To" Image Compressor for exact KB limits), or click "Print Sheet" to pack 1–100 photos on A4 or 4×6 paper.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+                </section>
+
+                <!-- Section: Passport Photo Maker FAQs -->
+                <section class="section-wrapper bg-light">
+                    <div class="container-narrow">
+                        <div class="section-header">
+                            <span class="section-tag">Got Questions?</span>
+                            <h2 class="section-title">Passport Photo Maker FAQs</h2>
+                            <p class="section-subtitle">Answers about 300 DPI presets, background segmentation, KB sizing, and A4/4×6 sheet printing.</p>
+                        </div>
+                        <div class="faq-list">
+                            <div class="faq-item active">
+                                <button type="button" class="faq-question-btn" aria-expanded="true">
+                                    <span>What passport and visa photo sizes are supported?</span>
+                                    <span class="faq-toggle-icon">▼</span>
+                                </button>
+                                <div class="faq-answer-pane">
+                                    <p>Includes instant 300 DPI presets for 3.5 × 4.5 cm (India/Europe/SSC), 2 × 2 inch (US Visa/OCI), 3 × 4 cm (Stamp), 2.5 × 3.5 cm (PAN), plus custom sizes in cm, mm, inch, and px.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button type="button" class="faq-question-btn" aria-expanded="false">
+                                    <span>How does background removal work in Passport Photo Maker?</span>
+                                    <span class="faq-toggle-icon">▼</span>
+                                </button>
+                                <div class="faq-answer-pane">
+                                    <p>Client-side portrait segmentation separates the foreground person inside your browser so you can apply solid White, Light Slate, Sky Blue, Beige, or custom studio colors cleanly.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button type="button" class="faq-question-btn" aria-expanded="false">
+                                    <span>Can I arrange multiple passport photos onto one A4 or 4×6 print sheet?</span>
+                                    <span class="faq-toggle-icon">▼</span>
+                                </button>
+                                <div class="faq-answer-pane">
+                                    <p>Yes. Open Print Sheet to choose A4 (210 × 297 mm) or 4 × 6 inch photo paper, set photo count (1 to 100), customize photo spacing/borders/cut lines, and download JPG/PDF or print directly.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button type="button" class="faq-question-btn" aria-expanded="false">
+                                    <span>Can I download a passport photo under strict exam KB limits?</span>
+                                    <span class="faq-toggle-icon">▼</span>
+                                </button>
+                                <div class="faq-answer-pane">
+                                    <p>Yes. Use the Send To button inside Passport Photo Maker to transfer your finished cropped photo straight into Image Compressor for exact 20 KB or 50 KB sizing.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button type="button" class="faq-question-btn" aria-expanded="false">
+                                    <span>Are my portrait photos uploaded externally for background removal?</span>
+                                    <span class="faq-toggle-icon">▼</span>
+                                </button>
+                                <div class="faq-answer-pane">
+                                    <p>No. Portrait segmentation and sheet composition run locally inside your browser without uploading your personal photos to an editing backend.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button type="button" class="faq-question-btn" aria-expanded="false">
+                                    <span>How should I photograph a portrait for clean background removal edges?</span>
+                                    <span class="faq-toggle-icon">▼</span>
+                                </button>
+                                <div class="faq-answer-pane">
+                                    <p>Stand 1–2 feet in front of a plain wall facing soft daylight without harsh backlights or loose shadows across your shoulders.</p>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -3253,7 +3375,6 @@
 
             <aside class="side-ad-space right-ad" aria-label="Advertisement">
                 <div class="adsense-card skyscraper">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
                     <!-- Side ad 160x600 -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -4463,17 +4584,8 @@ document.addEventListener('keydown', function(e) {
 });
 </script>
 
-<!-- Core Engine Scripts -->
-<script src="/browser-image-compression.js"></script>
-<script src="/smart-optimizer.js?v=20261118d"></script>
-<script src="/script.js?v=20261119d"></script>
-<script src="/editor.js?v=20261119f"></script>
-<script src="/assets/aistudio/bk_remove_js_ec9f57e0.js"></script>
-<script src="/passport-maker.js?v=20261118c"></script>
-<script src="/site-router.js?v=20261119d"></script>
-<script src="/pwa-controller.js"></script>
-<script src="/videos-config.js?v=20261118a"></script>
-<script src="/tutorial-videos.js?v=20261114"></script>
-<script src="/context-menu.js?v=20261119d"></script>
+<!-- Core Engine Scripts (Feature modules load on demand via SmartVleLibs) -->
+<script src="/site-router.js?v=20261202a" defer></script>
+<script src="/pwa-controller.js" defer></script>
 </body>
 </html>

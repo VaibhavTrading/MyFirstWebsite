@@ -50,7 +50,9 @@
       if (cfg.toolUrl && ctaEl) ctaEl.setAttribute('href', cfg.toolUrl);
       if (cfg.toolLabel && ctaEl) ctaEl.textContent = cfg.toolLabel;
 
-      var videoSrc = typeof cfg.src === 'string' ? cfg.src.trim() : (source ? (source.getAttribute('src') || '').trim() : '');
+      var videoSrc = typeof cfg.src === 'string'
+        ? cfg.src.trim()
+        : (source ? (source.getAttribute('data-src') || source.getAttribute('src') || '').trim() : '');
       var posterSrc = typeof cfg.poster === 'string' ? cfg.poster.trim() : (video.getAttribute('poster') || '').trim();
 
       if (posterSrc) {
@@ -85,19 +87,23 @@
         return;
       }
 
-      if (source) {
-        var currentSrc = source.getAttribute('src') || '';
-        if (currentSrc !== videoSrc) {
-          source.setAttribute('src', videoSrc);
+      function ensureSourceAttached() {
+        if (source) {
+          var currentSrc = source.getAttribute('src') || '';
+          if (currentSrc !== videoSrc) {
+            source.setAttribute('src', videoSrc);
+            video.load();
+          }
+        } else if ((video.getAttribute('src') || '') !== videoSrc) {
+          video.setAttribute('src', videoSrc);
           video.load();
         }
-      } else {
-        video.setAttribute('src', videoSrc);
       }
 
       // Click overlay or play button to start playing inside the card
       function handleStartPlay(e) {
         if (e) e.preventDefault();
+        ensureSourceAttached();
         if (overlay) overlay.style.display = 'none';
         var playPromise = video.play();
         if (playPromise && typeof playPromise.catch === 'function') {

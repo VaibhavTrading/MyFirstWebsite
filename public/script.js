@@ -161,12 +161,21 @@ function initViewportPanAndZoom() {
     }
 }
 
-window.addEventListener('DOMContentLoaded', initViewportPanAndZoom);
+function onDomReady(fn) {
+    if (typeof document !== 'undefined' && document.readyState !== 'loading') {
+        fn();
+    } else if (typeof window !== 'undefined') {
+        window.addEventListener('DOMContentLoaded', fn);
+    }
+}
+
+onDomReady(initViewportPanAndZoom);
 
 let cvPollTimer = null;
 let cvPollStartTime = 0;
 let cvTimedOut = false;
 let cvWaitingCallbacks = [];
+let cvLoadStarted = false;
 const OPENCV_POLL_INTERVAL_MS = 120;
 const OPENCV_MAX_WAIT_MS = 25000;
 const OPENCV_CDN_URL = 'https://docs.opencv.org/4.5.4/opencv.js';
@@ -301,6 +310,37 @@ function pollOpenCvTick() {
     cvPollTimer = setTimeout(pollOpenCvTick, OPENCV_POLL_INTERVAL_MS);
 }
 
+function triggerOpenCvDownload(isRetry = false) {
+    if (isOpenCvAvailable()) {
+        cvReady = true;
+        cvTimedOut = false;
+        hideOpenCvStatusBanner();
+        flushOpenCvCallbacks();
+        return Promise.resolve(window.cv);
+    }
+    if (cvLoadStarted && !isRetry) return null;
+    if (typeof window !== 'undefined' && window.SmartVleLibs && typeof window.SmartVleLibs.loadOpenCV === 'function') {
+        cvLoadStarted = true;
+        window._cvLoadError = false;
+        cvTimedOut = false;
+        return window.SmartVleLibs.loadOpenCV({ forceRetry: !!isRetry }).then(() => {
+            cvReady = true;
+            cvTimedOut = false;
+            hideOpenCvStatusBanner();
+            flushOpenCvCallbacks();
+            return window.cv;
+        }).catch((err) => {
+            cvReady = false;
+            const isTimeout = err && /timed out/i.test(String(err.message || ''));
+            cvTimedOut = isTimeout;
+            stopOpenCvPolling(true);
+            showOpenCvStatusBanner(isTimeout ? 'timeout' : 'error');
+            throw err;
+        });
+    }
+    return null;
+}
+
 function whenOpenCvReady(callback, options) {
     const opts = options || {};
     if (isOpenCvAvailable()) {
@@ -328,6 +368,7 @@ function whenOpenCvReady(callback, options) {
     if (typeof callback === 'function' && cvWaitingCallbacks.indexOf(callback) === -1) {
         cvWaitingCallbacks.push(callback);
     }
+    triggerOpenCvDownload(false);
     if (cvPollTimer === null) {
         cvTimedOut = false;
         cvPollStartTime = Date.now();
@@ -367,6 +408,7 @@ window.retryOpenCvLoad = function () {
         window._cvLoadError = false;
     }
     cvTimedOut = false;
+    cvLoadStarted = false;
     stopOpenCvPolling(false);
 
     if (isOpenCvAvailable()) {
@@ -380,6 +422,16 @@ window.retryOpenCvLoad = function () {
     }
 
     showOpenCvStatusBanner('loading');
+    const loaderPromise = triggerOpenCvDownload(true);
+    if (loaderPromise) {
+        loaderPromise.then(() => {
+            if (isOpenCvStudioActive() && typeof activeIndex !== 'undefined' && activeIndex !== -1) {
+                processImageTransform();
+            }
+        }).catch(() => {});
+        return;
+    }
+
     if (typeof document !== 'undefined' && document.head) {
         const scriptEl = document.createElement('script');
         scriptEl.type = 'text/javascript';
@@ -430,6 +482,7 @@ function scheduleLiveTransform(delay = 80) {
  * Stores both document studio and ID card studio images, settings, and slots
  * so users never have to repeatedly upload images when switching between them.
  */
+if (!window.DocIDStudioDB) {
 window.DocIDStudioDB = {
     dbName: 'Monu_DocIDStudio_DB',
     version: 2,
@@ -531,6 +584,7 @@ window.DocIDStudioDB = {
         return res ? res.data : null;
     }
 };
+}
 
 function serializeImageItem(imgObj) {
     if (!imgObj) return null;
@@ -915,7 +969,7 @@ function importImagesFromOtherStudio() {
     }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+onDomReady(() => {
     loadStudioFromDB();
     const cmEl = document.getElementById('check-crop-marks');
     if (cmEl) {
@@ -1537,6 +1591,18 @@ document.getElementById('file-input').addEventListener('change', async function(
 });
 
 async function processPdfFile(file) {
+    if ((typeof window.pdfjsLib === 'undefined' || !window.pdfjsLib) && window.SmartVleLibs && typeof window.SmartVleLibs.loadPdfJs === 'function') {
+        try {
+            await window.SmartVleLibs.loadPdfJs();
+        } catch (err) {
+            alert((err && err.message) ? err.message : 'PDF reader engine failed to load from CDN. Please check your connection and try again.');
+            return false;
+        }
+    }
+    if (typeof pdfjsLib === 'undefined' || !pdfjsLib) {
+        alert('PDF reader engine (PDF.js) is unavailable. Please check your network and retry.');
+        return false;
+    }
     return new Promise((resolve) => {
         let reader = new FileReader();
         reader.onload = async function(e) {
@@ -3017,8 +3083,11 @@ async function confirmDownloadFilenameModal() {
 
     if (targetExt === 'pdf') {
         const img = new Image();
-        img.onload = () => {
+        img.onload = async () => {
             try {
+                if ((!window.jspdf || !window.jspdf.jsPDF) && window.SmartVleLibs && typeof window.SmartVleLibs.loadJsPDF === 'function') {
+                    await window.SmartVleLibs.loadJsPDF();
+                }
                 const { jsPDF } = window.jspdf || {};
                 if (jsPDF) {
                     const orientation = img.width > img.height ? 'landscape' : 'portrait';
@@ -3237,12 +3306,7 @@ let isSavingAllToPdf = false;
 async function saveAllToPDF() {
     if (!Array.isArray(imageArray) || imageArray.length === 0) return;
     if (isSavingAllToPdf) return;
-    if (typeof window === 'undefined' || !window.jspdf || !window.jspdf.jsPDF) {
-        alert('PDF generator library (jsPDF) is not loaded yet. Please try again.');
-        return;
-    }
 
-    const { jsPDF } = window.jspdf;
     const btnPdf = typeof document !== 'undefined' ? document.getElementById('btn-save-pdf') : null;
     const prevText = btnPdf ? btnPdf.innerText : '';
     isSavingAllToPdf = true;
@@ -3250,6 +3314,34 @@ async function saveAllToPDF() {
         btnPdf.disabled = true;
         btnPdf.innerText = 'Preparing PDF...';
     }
+
+    if (typeof window === 'undefined' || !window.jspdf || !window.jspdf.jsPDF) {
+        if (window.SmartVleLibs && typeof window.SmartVleLibs.loadJsPDF === 'function') {
+            try {
+                await window.SmartVleLibs.loadJsPDF();
+            } catch (loadErr) {
+                isSavingAllToPdf = false;
+                if (btnPdf) {
+                    btnPdf.disabled = imageArray.length === 0;
+                    btnPdf.innerText = prevText || 'Download PDF';
+                }
+                alert((loadErr && loadErr.message) ? loadErr.message : 'PDF generator library (jsPDF) failed to load. Please retry.');
+                return;
+            }
+        }
+    }
+
+    if (typeof window === 'undefined' || !window.jspdf || !window.jspdf.jsPDF) {
+        isSavingAllToPdf = false;
+        if (btnPdf) {
+            btnPdf.disabled = imageArray.length === 0;
+            btnPdf.innerText = prevText || 'Download PDF';
+        }
+        alert('PDF generator library (jsPDF) is not loaded yet. Please try again.');
+        return;
+    }
+
+    const { jsPDF } = window.jspdf;
 
     let pdf = null;
     try {
@@ -3296,7 +3388,71 @@ window.addEventListener('resize', () => {
     }
 });
 
+// ═══ MEMORY RESET HOOKS FOR SHARED STORAGE MANAGER ═══
+window._resetDocMemoryState = function () {
+    if (typeof docStudioState !== 'undefined') {
+        docStudioState.activeIndex = -1;
+        docStudioState.corners = null;
+        docStudioState.tempCurrentCroppedCanvas = null;
+    }
+    if (currentMode === 'DOC' && typeof clearActiveDocOrIdWork === 'function') {
+        clearActiveDocOrIdWork('DOC');
+    }
+};
+
+window._resetIdMemoryState = function () {
+    bucketPairs = [];
+    activeBucketIdx = -1;
+    idLeftCanvas = null;
+    idRightCanvas = null;
+    if (typeof idStudioState !== 'undefined') {
+        idStudioState.activeIndex = -1;
+        idStudioState.bucketPairs = [];
+        idStudioState.activeBucketIdx = -1;
+        idStudioState.idLeftCanvas = null;
+        idStudioState.idRightCanvas = null;
+    }
+    if (typeof rebuildBucketDOM === 'function') rebuildBucketDOM();
+    if (currentMode === 'ID' && typeof clearActiveDocOrIdWork === 'function') {
+        clearActiveDocOrIdWork('ID');
+    }
+};
+
+window._resetAllDocIdMemoryState = async function () {
+    imageArray = [];
+    activeIndex = -1;
+    bucketPairs = [];
+    activeBucketIdx = -1;
+    idLeftCanvas = null;
+    idRightCanvas = null;
+    if (typeof docStudioState !== 'undefined') {
+        docStudioState.activeIndex = -1;
+        docStudioState.imageArray = [];
+    }
+    if (typeof idStudioState !== 'undefined') {
+        idStudioState.activeIndex = -1;
+        idStudioState.bucketPairs = [];
+        idStudioState.idLeftCanvas = null;
+        idStudioState.idRightCanvas = null;
+    }
+    if (typeof rebuildGalleryStrip === 'function') rebuildGalleryStrip();
+    if (typeof rebuildBucketDOM === 'function') rebuildBucketDOM();
+    if (typeof clearStudioCanvases === 'function') clearStudioCanvases();
+    if (typeof updateButtonStates === 'function') updateButtonStates();
+    const srcEmpty = document.getElementById('src-empty-msg');
+    if (srcEmpty) srcEmpty.style.display = 'flex';
+    const dstEmpty = document.getElementById('doc-dst-empty-msg');
+    if (dstEmpty) dstEmpty.style.display = 'flex';
+    const cSrc = document.getElementById('canvas-src');
+    if (cSrc) cSrc.style.display = 'none';
+    const cDst = document.getElementById('canvas-dst');
+    if (cDst) cDst.style.display = 'none';
+    const cIdDst = document.getElementById('canvas-id-dst');
+    if (cIdDst) cIdDst.style.display = 'none';
+};
+
 // ═══ PRIVACY & LOCAL DATA CONTROL MANAGER ═══
+if (!window.MonuStorageManager) {
 window.MonuStorageManager = {
     async getStorageSummary() {
         let docCount = 0;
@@ -3582,6 +3738,7 @@ window.MonuStorageManager = {
         }
     }
 };
+}
 
 // ═══ CROSS-STUDIO "SEND TO" TRANSFER HELPERS ═══
 function getDocStudioTransferItems(singleOnly = false) {

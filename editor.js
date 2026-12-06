@@ -7,6 +7,7 @@
  * Separate Database for Image Editor
  * Database B: Monu_ImagePDFEditor_DB
  */
+if (!window.ImagePDFEditorDB) {
 window.ImagePDFEditorDB = {
     dbName: 'Monu_ImagePDFEditor_DB',
     version: 1,
@@ -95,6 +96,7 @@ window.ImagePDFEditorDB = {
         }
     }
 };
+}
 
 const EDITOR_SESSION_KEYS = {
     editor: 'editor_active_session',
@@ -164,7 +166,15 @@ document.addEventListener('visibilitychange', () => {
     }
 });
 
-window.addEventListener('DOMContentLoaded', () => {
+function onEditorDomReady(fn) {
+    if (typeof document !== 'undefined' && document.readyState !== 'loading') {
+        fn();
+    } else if (typeof window !== 'undefined') {
+        window.addEventListener('DOMContentLoaded', fn);
+    }
+}
+
+onEditorDomReady(() => {
     window.ImagePDFEditorDB.init().catch(err => console.warn('Editor DB init error:', err));
 });
 
@@ -3198,7 +3208,13 @@ async function runImg2Pdf() {
     if (pBar) pBar.style.width = '0%';
     if (statsEl) statsEl.style.display = 'none';
 
-    ensurePdfLibs(async () => {
+    ensurePdfLibs(async (libErr) => {
+        if (libErr) {
+            showEditorStatus('❌ ' + libErr.message, 'err');
+            if (runBtn) runBtn.disabled = false;
+            if (pWrap) pWrap.classList.remove('show');
+            return;
+        }
         try {
             const pageSize = document.getElementById('i2pPageSize').value;
             const orient = document.getElementById('i2pOrientation').value;
@@ -3336,18 +3352,36 @@ function rotateAllPdfOptPages(angle, isReset = false) {
 window.rotateAllPdfOptPages = rotateAllPdfOptPages;
 
 function ensurePdfLibs(cb) {
-    if (window.pdfjsLib && window.jspdf) { cb(); return; }
-    showEditorStatus('⏳ Loading PDF components…', 'info');
-    const s1 = document.createElement('script');
-    s1.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js';
-    s1.onload = () => {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-        const s2 = document.createElement('script');
-        s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-        s2.onload = () => { cb(); };
-        document.head.appendChild(s2);
-    };
-    document.head.appendChild(s1);
+    if (window.pdfjsLib && window.jspdf && window.jspdf.jsPDF) {
+        if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        }
+        cb(null);
+        return;
+    }
+    showEditorStatus('⏳ Loading PDF processing libraries…', 'info');
+    if (window.SmartVleLibs && typeof window.SmartVleLibs.loadPdfLibs === 'function') {
+        window.SmartVleLibs.loadPdfLibs().then(() => cb(null)).catch((err) => {
+            cb(err instanceof Error ? err : new Error('Failed to load PDF libraries. Please retry.'));
+        });
+        return;
+    }
+    const loadScript = (src) => new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error('Failed to load PDF library from ' + src));
+        document.head.appendChild(s);
+    });
+    Promise.all([
+        window.pdfjsLib ? Promise.resolve() : loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js'),
+        (window.jspdf && window.jspdf.jsPDF) ? Promise.resolve() : loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')
+    ]).then(() => {
+        if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        }
+        cb(null);
+    }).catch((err) => cb(err));
 }
 
 function setPdfMode(mode, btn) {
@@ -3420,7 +3454,13 @@ async function addFilesToPdfOptimizer(files) {
     showEditorStatus('⏳ Reading & generating page thumbnails…', 'info');
     showEditorProgress(true);
 
-    ensurePdfLibs(async () => {
+    ensurePdfLibs(async (libErr) => {
+        if (libErr) {
+            showEditorStatus('❌ ' + libErr.message, 'err');
+            if (runBtn) runBtn.disabled = pdfOptPages.length === 0;
+            finishEditorProgress();
+            return;
+        }
         const errors = [];
         let addedCount = 0;
         try {
@@ -3926,51 +3966,38 @@ const pdfWmState = {
 };
 
 function ensurePdfWatermarkLibs(cb) {
-    const loadPdfJs = (next) => {
-        if (window.pdfjsLib) {
-            if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-                window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-            }
-            next();
-            return;
-        }
-        const s = document.createElement('script');
-        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js';
-        s.onload = () => {
-            if (window.pdfjsLib) {
-                window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-            }
-            next();
-        };
-        s.onerror = () => next(new Error('Failed to load PDF preview library (PDF.js).'));
-        document.head.appendChild(s);
-    };
-
-    const loadPdfLib = (next) => {
-        if (window.PDFLib) {
-            next();
-            return;
-        }
-        const s = document.createElement('script');
-        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
-        s.onload = () => next();
-        s.onerror = () => next(new Error('Failed to load PDF Watermark engine (PDF-Lib).'));
-        document.head.appendChild(s);
-    };
-
     if (window.pdfjsLib && window.PDFLib) {
-        if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
         }
-        cb();
+        cb(null);
         return;
     }
 
     showEditorStatus('⏳ Loading PDF Watermark libraries…', 'info');
-    loadPdfJs((err1) => {
-        if (err1) { cb(err1); return; }
-        loadPdfLib((err2) => cb(err2 || null));
+    if (window.SmartVleLibs && typeof window.SmartVleLibs.loadPdfWatermarkLibs === 'function') {
+        window.SmartVleLibs.loadPdfWatermarkLibs().then(() => cb(null)).catch((err) => {
+            cb(err instanceof Error ? err : new Error('Failed to load PDF Watermark libraries. Please retry.'));
+        });
+        return;
+    }
+
+    const loadScript = (src) => new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error('Failed to load PDF Watermark library from ' + src));
+        document.head.appendChild(s);
     });
+    Promise.all([
+        window.pdfjsLib ? Promise.resolve() : loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js'),
+        window.PDFLib ? Promise.resolve() : loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js')
+    ]).then(() => {
+        if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        }
+        cb(null);
+    }).catch((err) => cb(err));
 }
 
 function setPdfWmStatusBox(msg, type) {
@@ -4826,7 +4853,7 @@ function resetPdfWatermarkTool(clearPdfToo = false) {
 window.resetPdfWatermarkTool = resetPdfWatermarkTool;
 
 // ═══ DRAG & DROP BINDINGS ═══
-window.addEventListener('DOMContentLoaded', () => {
+onEditorDomReady(() => {
     const uz = document.getElementById('editorUploadZone');
     const fileInput = document.getElementById('editorFileInput');
     if (uz && fileInput) {
@@ -5366,7 +5393,8 @@ async function restorePdfOptSession() {
         if (!saved || !Array.isArray(saved.pages) || !saved.pages.length) return false;
 
         await new Promise((resolve) => {
-            ensurePdfLibs(async () => {
+            ensurePdfLibs(async (libErr) => {
+                if (libErr) { resolve(); return; }
                 _restoringEditorSession = true;
                 try {
                     const loadedDocs = new Map();
