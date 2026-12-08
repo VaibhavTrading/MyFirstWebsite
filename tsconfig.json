@@ -24,5 +24,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["node_modules", "dist", "docs", "src/pdf-to-word"]
+  "exclude": ["node_modules", "dist", "docs"]
 }

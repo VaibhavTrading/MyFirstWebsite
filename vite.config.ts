@@ -795,7 +795,7 @@ export default defineConfig(() => {
         manifest: false,
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2,json}'],
-          globIgnores: ['**/*.html', '!index.html', '!404.html', 'assets/aistudio/index_*.html', 'assets/aistudio/page_*'],
+          globIgnores: ['**/*.html', '!index.html', '!404.html'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           skipWaiting: true,
           clientsClaim: true,
