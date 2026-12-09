@@ -2668,7 +2668,8 @@ input[type="range"].color-balance-range::-moz-range-thumb {
     display: block;
     width: 100%;
     max-width: 728px;
-    min-height: 90px;
+    min-height: 280px;
+    contain: layout style;
     padding: 4px 0;
     background: transparent;
     border: none;
@@ -3479,6 +3480,8 @@ input[type="range"].color-balance-range::-moz-range-thumb {
     max-width: 1320px;
     margin: 0 auto;
     padding: 0 20px;
+    min-height: 792px;
+    contain: layout style;
 }
 
 .tool-embed-wrapper {
