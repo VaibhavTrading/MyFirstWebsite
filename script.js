@@ -652,32 +652,9 @@ function createCanvasFromDataUrl(dataUrl) {
     });
 }
 
-function cloneImageArray(sourceArr) {
-    if (!Array.isArray(sourceArr)) return [];
-    return sourceArr.map(item => ({
-        id: item.id || (Date.now() + Math.random()),
-        name: item.name,
-        element: item.element,
-        rotation: item.rotation || 0,
-        corners: item.corners ? JSON.parse(JSON.stringify(item.corners)) : null,
-        processedCanvas: null,
-        contrast: item.contrast !== undefined ? item.contrast : 1.0,
-        brightness: item.brightness !== undefined ? item.brightness : 0,
-        saturation: item.saturation !== undefined ? item.saturation : 1.0,
-        sharpness: item.sharpness !== undefined ? item.sharpness : 0,
-        shadowRemoval: !!item.shadowRemoval,
-        filterMode: item.filterMode || 'GRAYSCALE'
-    }));
-}
-
-function updateDBSyncIndicator(synced, isSaving = false) {
-    // DB sync indicator removed per user request
-}
-
 let studioDBSaveTimer = null;
 function scheduleStudioDBSave(delay = 500) {
     clearTimeout(studioDBSaveTimer);
-    updateDBSyncIndicator(false, true);
     studioDBSaveTimer = setTimeout(() => {
         saveStudioToDB(currentMode);
     }, delay);
@@ -936,36 +913,6 @@ async function loadStudioFromDB() {
         console.warn('loadStudioFromDB error:', err);
     } finally {
         dbLoaded = true;
-    }
-}
-
-function importImagesFromOtherStudio() {
-    const otherMode = currentMode === 'ID' ? 'DOC' : 'ID';
-    const sourceArr = otherMode === 'DOC' ? (docStudioState.imageArray || []) : (idStudioState.imageArray || []);
-    if (!sourceArr || sourceArr.length === 0) return;
-
-    let addedCount = 0;
-    sourceArr.forEach(srcItem => {
-        const alreadyExists = imageArray.some(img => img.id === srcItem.id || (img.name === srcItem.name && img.element && srcItem.element && img.element.src === srcItem.element.src));
-        if (!alreadyExists) {
-            imageArray.push({
-                ...srcItem,
-                id: Date.now() + Math.random(),
-                corners: srcItem.corners ? JSON.parse(JSON.stringify(srcItem.corners)) : null,
-                processedCanvas: null
-            });
-            addedCount++;
-        }
-    });
-
-    if (addedCount > 0) {
-        if (activeIndex === -1 && imageArray.length > 0) {
-            setActiveImage(0);
-        } else {
-            rebuildGalleryStrip();
-        }
-        updateButtonStates();
-        saveStudioToDB(currentMode);
     }
 }
 

@@ -341,36 +341,6 @@ function updatePdfWorkspaceInfoBar(toolId) {
 window.updatePdfWorkspaceInfoBar = updatePdfWorkspaceInfoBar;
 
 // ═══ BRIDGE: TRANSFER BETWEEN DOCUMENT STUDIO AND EDITOR ═══
-function openCurrentInEditor() {
-    if (typeof activeIndex === 'undefined' || activeIndex === -1 || !imageArray[activeIndex]) {
-        if (typeof switchMode === 'function') switchMode('EDITOR');
-        showEditorStatus('ℹ️ Switched to Image Editor. Upload an image or use any tool below.', 'info');
-        return;
-    }
-
-    let imgObj = imageArray[activeIndex];
-    let sourceDataUrl = null;
-
-    // Use cropped/processed canvas if available, otherwise rendered rotated original
-    if (typeof tempCurrentCroppedCanvas !== 'undefined' && tempCurrentCroppedCanvas) {
-        sourceDataUrl = tempCurrentCroppedCanvas.toDataURL('image/png');
-    } else if (typeof renderRotatedOriginalToCanvas === 'function') {
-        let baseCanvas = renderRotatedOriginalToCanvas(imgObj);
-        sourceDataUrl = baseCanvas.toDataURL('image/png');
-        if (baseCanvas) {
-            baseCanvas.width = 1;
-            baseCanvas.height = 1;
-        }
-    } else if (imgObj.element && imgObj.element.src) {
-        sourceDataUrl = imgObj.element.src;
-    }
-
-    if (sourceDataUrl) {
-        loadEditorFromDataUrl(sourceDataUrl, imgObj.name || 'document_page');
-        if (typeof switchMode === 'function') switchMode('EDITOR');
-    }
-}
-
 function loadEditorFromDataUrl(dataUrl, name, sourceLabel = 'Document Studio') {
     FNAME = (name || 'image').replace(/\.[^/.]+$/, '');
     IMG_FILE = null;
@@ -412,7 +382,6 @@ function loadEditorFromDataUrl(dataUrl, name, sourceLabel = 'Document Studio') {
         if (deleteImgBtn) deleteImgBtn.style.display = '';
 
         updateImageInfoBar(img, dataUrl, FNAME, null);
-        updateEditorFilenameUI(true);
         pushHistory(dataUrl, `Imported from ${sourceLabel}`);
         showEditorStatus(`✅ Image imported from ${sourceLabel}! Choose any tool below.`, 'ok');
 
@@ -1218,7 +1187,6 @@ function switchTool(id, btn, skipRouteSync = false) {
 
     if (IMG && !isStandalone) {
         updateImageInfoBar(IMG, RESULT || IMG.src, FNAME, IMG_FILE);
-        updateEditorFilenameUI(false);
         if (!isCrop && livePreviewImg && !(id === 'compress' && COMPRESSED_RESULT)) {
             livePreviewImg.src = RESULT || IMG.src;
         }
@@ -1300,7 +1268,6 @@ function loadEditorImg(input) {
             showEditorStatus('✅ Image loaded! Select any editing tool.', 'ok');
             pushHistory(src, 'Original');
             updateImageInfoBar(img, src, FNAME, file);
-            updateEditorFilenameUI(true);
             if (rW) rW.placeholder = img.width;
             if (rH) rH.placeholder = img.height;
             if (changeImgBtn) changeImgBtn.style.display = '';
@@ -1422,58 +1389,8 @@ function setEditorResult(url, label, skipReTrigger = false) {
     }
     showEditorStatus(`✅ ${label}${estKb}. Click ⬇️ Download or 📥 Send to Document Studio.`, 'ok');
     pushHistory(url, label);
-    updateEditorFilenameUI();
     finishEditorProgress();
     scheduleEditorSessionSave('editor', 250);
-}
-
-let CUSTOM_EDITOR_FNAME = '';
-
-function onEditorFilenameInput(val) {
-    CUSTOM_EDITOR_FNAME = (val || '').trim();
-    updateEditorFilenameUI(false);
-}
-
-function resetEditorFilename() {
-    CUSTOM_EDITOR_FNAME = '';
-    const fnInput = document.getElementById('editorDownloadFilename');
-    if (fnInput) fnInput.value = '';
-    updateEditorFilenameUI(true);
-}
-
-function getEditorDownloadFilename(outputExt) {
-    const defaultName = `${FNAME || 'image'}_${TOOL || 'edited'}`;
-    let name = CUSTOM_EDITOR_FNAME || defaultName;
-    // Sanitize invalid filename characters
-    name = name.replace(/[/\\?%*:|"<>]/g, '_').trim();
-    if (!name) name = defaultName;
-
-    const extRegex = new RegExp(`\\.${outputExt}$`, 'i');
-    if (!extRegex.test(name)) {
-        // Strip other existing file extensions if mismatched
-        name = name.replace(/\.[a-zA-Z0-9]+$/, '');
-        name = `${name}.${outputExt}`;
-    }
-    return name;
-}
-
-function updateEditorFilenameUI(forceReset = false) {
-    const fnInput = document.getElementById('editorDownloadFilename');
-    const extEl = document.getElementById('editorFilenameExt');
-    
-    const targetUrl = RESULT || (IMG ? IMG.src : '');
-    const ext = targetUrl.startsWith('data:image/png') ? 'png' : targetUrl.startsWith('data:image/webp') ? 'webp' : 'jpg';
-    
-    if (extEl) extEl.textContent = `.${ext}`;
-    
-    if (fnInput) {
-        const defaultBase = `${FNAME || 'image'}_${TOOL || 'edited'}`;
-        fnInput.placeholder = defaultBase;
-        if (forceReset) {
-            fnInput.value = '';
-            CUSTOM_EDITOR_FNAME = '';
-        }
-    }
 }
 
 function doEditorDownload() {
@@ -1558,18 +1475,6 @@ function canvasLivePreview(fn, delay = 80) {
             console.warn('Live preview error:', e);
         }
     }, delay);
-}
-
-function resetToolPreview() {
-    if (!IMG) return;
-    clearTimeout(liveTimer);
-    const livePreviewImg = document.getElementById('livePreviewImg');
-    if (livePreviewImg) {
-        livePreviewImg.style.filter = 'none';
-        livePreviewImg.style.transform = '';
-        livePreviewImg.src = IMG.src;
-    }
-    showEditorStatus('↺ Preview reset to current saved image.', 'info');
 }
 
 // ═══ 1. COMPRESS / INCREASE ═══
@@ -1677,22 +1582,6 @@ function setSizeMode(m, btn) {
             : 'Adjust controls or click Compress Image';
     }
     scheduleEditorSessionSave('editor', 250);
-}
-
-// Resolution & Quality Detector
-function analyzeCompressSource(srcImg, options = {}) {
-    if (window.SmartOptimizationEngine) {
-        return window.SmartOptimizationEngine.analyzeImageSource(srcImg, options);
-    }
-    const w = srcImg.naturalWidth || srcImg.width || 0;
-    const h = srcImg.naturalHeight || srcImg.height || 0;
-    const mp = (w * h) / 1000000;
-    let category = 'medium';
-    if (mp >= 2.5 || w >= 2000 || h >= 2000) category = 'high';
-    else if (mp < 0.85 || (w <= 900 && h <= 900)) category = 'low';
-    let minQualityFloor = category === 'low' ? 0.82 : (category === 'medium' ? 0.70 : 0.58);
-    let adaptiveQuality = category === 'low' ? 0.92 : (category === 'medium' ? 0.86 : 0.82);
-    return { width: w, height: h, megapixels: mp, category, minQualityFloor, adaptiveQuality };
 }
 
 function onCompressPresetChange() {
@@ -2157,7 +2046,6 @@ let cropInputRatio = 0;
 let cropDirty = false;
 
 function toPx(v) { return cropUnit === 'cm' ? v / 2.54 * DPI : cropUnit === 'mm' ? v / 25.4 * DPI : v; }
-function fromPx(v) { return cropUnit === 'cm' ? +(v / DPI * 2.54).toFixed(3) : cropUnit === 'mm' ? +(v / DPI * 25.4).toFixed(2) : Math.round(v); }
 
 function onCropWHInput() {
     const cropW = document.getElementById('cropW');
@@ -2209,19 +2097,6 @@ function swapCropWH() {
         return;
     }
     onCropWHInput();
-}
-
-function clearCropWH() {
-    const cropW = document.getElementById('cropW');
-    const cropH = document.getElementById('cropH');
-    cropW.value = '';
-    cropH.value = '';
-    cropInputRatio = 0;
-    cropAR = 0;
-    cropDirty = false;
-    document.querySelectorAll('#aspectPresets .ap-btn').forEach(b => b.classList.remove('active'));
-    const first = document.querySelector('#aspectPresets .ap-btn');
-    if (first) first.classList.add('active');
 }
 
 function setCropUnitFromSelect(u) {
@@ -2772,10 +2647,6 @@ function setCropAnglePreset(deg) {
     onCropAngleChange(next);
 }
 
-function adjustCropAngleStep(delta) {
-    onCropAngleChange(cropRotationAngle + delta);
-}
-
 function applyCropRotation() {
     if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     if (cropRotationAngle === 0) {
@@ -2816,24 +2687,6 @@ function cropFlip(dir) {
     ctx.restore();
 
     setEditorResult(c.toDataURL('image/png'), dir === 'h' ? 'Flipped Horizontal' : 'Flipped Vertical');
-}
-
-function cropRotate(deg) {
-    if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
-    showEditorProgress(true);
-    let ang = ((deg % 360) + 360) % 360;
-    const sw = ang === 90 || ang === 270;
-    const c = getCanvas(sw ? IMG.height : IMG.width, sw ? IMG.width : IMG.height), ctx = c.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.translate(c.width / 2, c.height / 2);
-    ctx.rotate(ang * Math.PI / 180);
-    ctx.drawImage(IMG, -IMG.width / 2, -IMG.height / 2);
-
-    cropRotationAngle = 0;
-    onCropAngleChange(0);
-
-    setEditorResult(c.toDataURL('image/png'), `Rotated ${deg > 0 ? '+' : ''}${deg}°`);
 }
 
 // ═══ 7. BRIGHTNESS, CONTRAST, SATURATION, HUE & PRO RGB COLOR BALANCE ═══
@@ -3066,27 +2919,6 @@ function doBrightness() {
     const outUrl = c.toDataURL('image/jpeg', 0.97);
     setEditorResult(outUrl, 'Color adjustments applied');
     resetBrightness();
-}
-
-// ═══ 9. METADATA VIEWER ═══
-function showMetadata() {
-    if (!IMG) return;
-    const metaTable = document.getElementById('metaTable');
-    if (!metaTable) return;
-    const rows = [
-        ['📄 Name / Label', FNAME || 'image'],
-        ['🎨 Format', IMG_FILE ? IMG_FILE.type : 'image/png'],
-        ['📐 Dimensions', `${IMG.width} × ${IMG.height} px`],
-        ['💾 Estimated Size', `${((IMG.src.length * 3 / 4) / 1024).toFixed(2)} KB`],
-        ['📊 Aspect Ratio', (() => {
-            const g = (a, b) => b ? g(b, a % b) : a;
-            const d = g(IMG.width, IMG.height);
-            return `${IMG.width / d} : ${IMG.height / d}`;
-        })()],
-        ['🕐 Timestamp', new Date().toLocaleString()]
-    ];
-    metaTable.innerHTML = '<table>' + rows.map(r => `<tr><td class="exif-key">${r[0]}</td><td class="exif-val">${r[1]}</td></tr>`).join('') + '</table>';
-    metaTable.style.display = 'block';
 }
 
 // ═══ 11. IMAGE TO PDF (ENHANCED WORKSPACE & COMPILER) ═══
@@ -3327,16 +3159,6 @@ function selectImg2PdfActive(idx) {
     updatePdfWorkspaceInfoBar('img2pdf');
 }
 window.selectImg2PdfActive = selectImg2PdfActive;
-
-function moveImg2Pdf(idx, dir) {
-    const targetIdx = idx + dir;
-    if (targetIdx < 0 || targetIdx >= img2pdfFiles.length) return;
-    const item = img2pdfFiles.splice(idx, 1)[0];
-    img2pdfFiles.splice(targetIdx, 0, item);
-    i2pActiveIdx = targetIdx;
-    renderImg2PdfList();
-    scheduleEditorSessionSave('img2pdf', 200);
-}
 
 function removeImg2Pdf(i) {
     const item = img2pdfFiles[i];
@@ -3914,17 +3736,6 @@ async function selectPdfOptActive(idx) {
     updatePdfWorkspaceInfoBar('pdfcompress');
 }
 window.selectPdfOptActive = selectPdfOptActive;
-
-function movePdfOptPage(idx, dir) {
-    const targetIdx = idx + dir;
-    if (targetIdx < 0 || targetIdx >= pdfOptPages.length) return;
-    const item = pdfOptPages.splice(idx, 1)[0];
-    pdfOptPages.splice(targetIdx, 0, item);
-    pdfOptActiveIdx = targetIdx;
-    renderPdfOptPages();
-    updatePdfEstimate();
-    scheduleEditorSessionSave('pdfopt', 200);
-}
 
 function removePdfOptPage(i) {
     pdfOptPages.splice(i, 1);
@@ -5206,7 +5017,6 @@ async function saveEditorMainSession() {
 
         const payload = {
             fname: FNAME || 'image',
-            customFname: CUSTOM_EDITOR_FNAME || '',
             fileName: IMG_FILE ? IMG_FILE.name : (FNAME || 'image') + '.png',
             fileType: imgBlob.type || 'image/png',
             fileSize: imgBlob.size || 0,
@@ -5277,7 +5087,6 @@ async function restoreEditorMainSession() {
             img.onload = () => {
                 IMG = img;
                 FNAME = saved.fname || 'image';
-                CUSTOM_EDITOR_FNAME = saved.customFname || '';
                 try {
                     IMG_FILE = new File([saved.imgBlob], saved.fileName || `${FNAME}.png`, { type: saved.fileType || saved.imgBlob.type || 'image/png' });
                 } catch (_) {
@@ -5351,9 +5160,6 @@ async function restoreEditorMainSession() {
                     if (im) im.style.display = sizeMode === 'increase' ? '' : 'none';
                 }
 
-                const fnInp = document.getElementById('editorDownloadFilename');
-                if (fnInp && CUSTOM_EDITOR_FNAME) fnInp.value = CUSTOM_EDITOR_FNAME;
-
                 const origImg = document.getElementById('origImg');
                 const livePreviewImg = document.getElementById('livePreviewImg');
                 const uploadZone = document.getElementById('editorUploadZone');
@@ -5381,7 +5187,6 @@ async function restoreEditorMainSession() {
                 }
 
                 updateURBtns();
-                updateEditorFilenameUI(false);
                 updateImageInfoBar(img, resultDataUrl || imgDataUrl, FNAME, IMG_FILE);
                 if (TOOL === 'crop') initCropDisplay();
                 else if (TOOL === 'brightness') liveBrightness();
