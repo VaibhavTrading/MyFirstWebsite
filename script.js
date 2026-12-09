@@ -368,7 +368,10 @@ function whenOpenCvReady(callback, options) {
     if (typeof callback === 'function' && cvWaitingCallbacks.indexOf(callback) === -1) {
         cvWaitingCallbacks.push(callback);
     }
-    triggerOpenCvDownload(false);
+    const downloadPromise = triggerOpenCvDownload(false);
+    if (downloadPromise && typeof downloadPromise.catch === 'function') {
+        downloadPromise.catch(() => {});
+    }
     if (cvPollTimer === null) {
         cvTimedOut = false;
         cvPollStartTime = Date.now();
@@ -379,6 +382,10 @@ function whenOpenCvReady(callback, options) {
 
 function ensureOpenCvForActiveStudio() {
     if (!isOpenCvStudioActive()) {
+        hideOpenCvStatusBanner();
+        return;
+    }
+    if (!Array.isArray(imageArray) || imageArray.length === 0 || activeIndex === -1) {
         hideOpenCvStatusBanner();
         return;
     }

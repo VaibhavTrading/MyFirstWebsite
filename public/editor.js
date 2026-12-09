@@ -1141,6 +1141,7 @@ function switchTool(id, btn, skipRouteSync = false) {
         if (cropCanvasPane) cropCanvasPane.style.display = 'none';
         if (uploadZone) uploadZone.style.display = 'none';
         renderImg2PdfList();
+        if (typeof restoreSessionForTool === 'function') restoreSessionForTool('img2pdf');
     } else if (id === 'pdfcompress') {
         if (pdfOptLeftStage) pdfOptLeftStage.style.display = 'flex';
         if (i2pLeftStage) i2pLeftStage.style.display = 'none';
@@ -1150,6 +1151,7 @@ function switchTool(id, btn, skipRouteSync = false) {
         if (uploadZone) uploadZone.style.display = 'none';
         renderPdfOptPages();
         updatePdfEstimate();
+        if (typeof restoreSessionForTool === 'function') restoreSessionForTool('pdfcompress');
     } else if (id === 'pdfwatermark') {
         if (pdfWmLeftStage) pdfWmLeftStage.style.display = 'flex';
         if (i2pLeftStage) i2pLeftStage.style.display = 'none';
@@ -1158,10 +1160,15 @@ function switchTool(id, btn, skipRouteSync = false) {
         if (cropCanvasPane) cropCanvasPane.style.display = 'none';
         if (uploadZone) uploadZone.style.display = 'none';
         renderPdfWatermarkStageState();
+        if (typeof restoreSessionForTool === 'function') restoreSessionForTool('pdfwatermark');
     } else {
         if (i2pLeftStage) i2pLeftStage.style.display = 'none';
         if (pdfOptLeftStage) pdfOptLeftStage.style.display = 'none';
         if (pdfWmLeftStage) pdfWmLeftStage.style.display = 'none';
+
+        if (!IMG && typeof restoreSessionForTool === 'function') {
+            restoreSessionForTool('editor');
+        }
 
         if (isCrop && IMG) {
             if (singlePreview) singlePreview.style.display = 'none';
@@ -1294,22 +1301,34 @@ function showEditorStatus(msg, type) {
     sb.className = 'status-bar ' + type;
 }
 
+let _editorProgressInterval = null;
 function showEditorProgress(v) {
     const pw = document.getElementById('editorProgressWrap');
     const pb = document.getElementById('editorProgressBar');
     if (!pw || !pb) return;
+    if (_editorProgressInterval) {
+        clearInterval(_editorProgressInterval);
+        _editorProgressInterval = null;
+    }
     pw.classList.toggle('show', v);
     if (v) {
         let w = 0;
-        const iv = setInterval(() => {
+        _editorProgressInterval = setInterval(() => {
             w = Math.min(w + 3, 88);
             pb.style.width = w + '%';
-            if (w >= 88) clearInterval(iv);
+            if (w >= 88) {
+                clearInterval(_editorProgressInterval);
+                _editorProgressInterval = null;
+            }
         }, 25);
     }
 }
 
 function finishEditorProgress() {
+    if (_editorProgressInterval) {
+        clearInterval(_editorProgressInterval);
+        _editorProgressInterval = null;
+    }
     const pw = document.getElementById('editorProgressWrap');
     const pb = document.getElementById('editorProgressBar');
     if (!pw || !pb) return;
@@ -2639,7 +2658,8 @@ function setCropAnglePreset(deg) {
         onCropAngleChange(deg);
         return;
     }
-    let next = cropRotationAngle + deg;
+    let next = Number(cropRotationAngle) + Number(deg);
+    if (!Number.isFinite(next)) next = 0;
     while (next > 180) next -= 360;
     while (next < -180) next += 360;
     if (next === -180 && deg > 0) next = 180;
@@ -4988,10 +5008,10 @@ onEditorDomReady(() => {
         }
     });
 
-    // Hydrate any cross-studio transfer first, then restore remaining saved sessions from IndexedDB
+    // Hydrate any cross-studio transfer first, then restore only the currently active tool session
     (async () => {
         await checkPendingCrossStudioTransfer();
-        await restoreAllEditorSessions();
+        await restoreSessionForTool(TOOL);
     })();
 });
 
@@ -5609,12 +5629,38 @@ async function restorePdfWatermarkSession() {
     }
 }
 
+const _restoredEditorSessions = { editor: false, img2pdf: false, pdfopt: false, pdfwm: false };
+const _restoringToolPromises = {};
+
+async function restoreSessionForTool(toolId) {
+    if (!window.ImagePDFEditorDB) return;
+    const key = toolId === 'img2pdf'
+        ? 'img2pdf'
+        : (toolId === 'pdfcompress' ? 'pdfopt' : (toolId === 'pdfwatermark' ? 'pdfwm' : 'editor'));
+    if (_restoredEditorSessions[key]) return;
+    if (_restoringToolPromises[key]) return _restoringToolPromises[key];
+
+    const runner = (async () => {
+        try {
+            if (key === 'img2pdf') await restoreImg2PdfSession();
+            else if (key === 'pdfopt') await restorePdfOptSession();
+            else if (key === 'pdfwm') await restorePdfWatermarkSession();
+            else await restoreEditorMainSession();
+            _restoredEditorSessions[key] = true;
+        } finally {
+            delete _restoringToolPromises[key];
+        }
+    })();
+    _restoringToolPromises[key] = runner;
+    return runner;
+}
+
 async function restoreAllEditorSessions() {
     if (!window.ImagePDFEditorDB) return;
-    await restoreEditorMainSession();
-    await restoreImg2PdfSession();
-    await restorePdfOptSession();
-    await restorePdfWatermarkSession();
+    await restoreSessionForTool('editor');
+    await restoreSessionForTool('img2pdf');
+    await restoreSessionForTool('pdfcompress');
+    await restoreSessionForTool('pdfwatermark');
 }
 
 window.clearAllEditorSessions = async function() {
