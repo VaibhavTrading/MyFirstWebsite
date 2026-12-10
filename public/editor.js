@@ -2527,10 +2527,8 @@ function doCrop(silentAutoCommit = false) {
     const srcTransparent = imageHasTransparency(IMG);
     const c = getCanvas(w, h);
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (!srcTransparent) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
-    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
     ctx.drawImage(IMG, x, y, w, h, 0, 0, w, h);
     const autoTrimEl = document.getElementById('cropAutoTrimWhite');
     const shouldTrim = !!(autoTrimEl && autoTrimEl.checked);
@@ -2538,8 +2536,7 @@ function doCrop(silentAutoCommit = false) {
     if (shouldTrim) {
         url = removeWhiteBorder(c);
     } else {
-        const hasAlpha = srcTransparent && canvasHasTransparency(ctx, w, h);
-        url = c.toDataURL(hasAlpha ? 'image/png' : 'image/jpeg', 0.97);
+        url = c.toDataURL('image/jpeg', 0.97);
     }
     const finalW = c.width || w;
     const finalH = c.height || h;
@@ -2701,13 +2698,10 @@ function applyCropRotation() {
     const newW = Math.round(IMG.width * cos + IMG.height * sin);
     const newH = Math.round(IMG.width * sin + IMG.height * cos);
 
-    const srcTransparent = imageHasTransparency(IMG);
     const c = getCanvas(newW, newH);
     const ctx = c.getContext('2d');
-    if (!srcTransparent) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, newW, newH);
-    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, newW, newH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.translate(newW / 2, newH / 2);
@@ -2718,26 +2712,23 @@ function applyCropRotation() {
     cropRotationAngle = 0;
     onCropAngleChange(0);
 
-    const url = srcTransparent ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.97);
+    const url = c.toDataURL('image/jpeg', 0.97);
     setEditorResult(url, `Rotated ${appliedAngle}°`);
 }
 
 function cropFlip(dir) {
     if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     showEditorProgress(true);
-    const srcTransparent = imageHasTransparency(IMG);
     const c = getCanvas(IMG.width, IMG.height), ctx = c.getContext('2d');
-    if (!srcTransparent) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, IMG.width, IMG.height);
-    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, IMG.width, IMG.height);
     ctx.save();
     if (dir === 'h') { ctx.translate(IMG.width, 0); ctx.scale(-1, 1); }
     else { ctx.translate(0, IMG.height); ctx.scale(1, -1); }
     ctx.drawImage(IMG, 0, 0);
     ctx.restore();
 
-    const url = srcTransparent ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.97);
+    const url = c.toDataURL('image/jpeg', 0.97);
     setEditorResult(url, dir === 'h' ? 'Flipped Horizontal' : 'Flipped Vertical');
 }
 
@@ -2896,32 +2887,23 @@ function applyColorBalanceToImageData(imageData, settings) {
 function renderAdjustedImageCanvas(srcImg, br, ct, sat, hue, useRgb, jpegQuality = 0.97) {
     const natW = srcImg.naturalWidth || srcImg.width;
     const natH = srcImg.naturalHeight || srcImg.height;
-    const srcTransparent = imageHasTransparency(srcImg);
     const c = getCanvas(natW, natH);
     const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.filter = 'none';
-    if (!srcTransparent) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, natW, natH);
-    } else {
-        ctx.clearRect(0, 0, natW, natH);
-    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, natW, natH);
     ctx.filter = `brightness(${br}%) contrast(${ct}%) saturate(${sat}%) hue-rotate(${hue}deg)`;
     ctx.drawImage(srcImg, 0, 0, natW, natH);
     ctx.filter = 'none';
-    let hasAlpha = false;
     if (useRgb) {
         const imgData = ctx.getImageData(0, 0, natW, natH);
         applyColorBalanceToImageData(imgData, rgbBalance);
-        hasAlpha = srcTransparent && !!imgData._hasAlpha;
         ctx.putImageData(imgData, 0, 0);
-    } else {
-        hasAlpha = srcTransparent && canvasHasTransparency(ctx, natW, natH);
     }
-    const url = hasAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', jpegQuality);
+    const url = c.toDataURL('image/jpeg', jpegQuality);
     c.width = 1;
     c.height = 1;
-    return { url, hasAlpha };
+    return { url, hasAlpha: false };
 }
 
 function getRgbPreviewCanvas(srcImg) {

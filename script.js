@@ -58,8 +58,9 @@ function initViewportPanAndZoom() {
         let basePanX = 0, basePanY = 0;
 
         vp.addEventListener('wheel', function(e) {
+            if (type === 'src' && (!window.imageArray || window.imageArray.length === 0)) return;
+            if (type === 'dst' && !document.getElementById('canvas-dst')) return;
             e.preventDefault();
-            if (type === 'src' && imageArray.length === 0) return;
             let factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
             if (type === 'src') {
                 zoomSrc = Math.max(0.2, Math.min(10.0, zoomSrc * factor));

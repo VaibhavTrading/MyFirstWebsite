@@ -740,12 +740,30 @@
             bodyEl.removeAttribute('aria-hidden');
         }
 
-        const dashEl = document.querySelector('.dashboard');
-        if (dashEl) {
-            if (dashEl.hasAttribute('inert')) dashEl.removeAttribute('inert');
-            if (dashEl.getAttribute('aria-hidden') === 'true') dashEl.removeAttribute('aria-hidden');
-            if (dashEl.style.pointerEvents === 'none') dashEl.style.pointerEvents = '';
-        }
+        ['.dashboard', '.site-header', 'main.page-view', '.central-tool-content', '.site-footer', '#shared-studio-workspace'].forEach(sel => {
+            const el = document.querySelector(sel);
+            if (el) {
+                if (el.hasAttribute('inert')) el.removeAttribute('inert');
+                if (el.getAttribute('aria-hidden') === 'true') el.removeAttribute('aria-hidden');
+                if (el.style.pointerEvents === 'none') el.style.pointerEvents = '';
+                if (el.style.overflow === 'hidden') el.style.overflow = '';
+            }
+        });
+
+        // Neutralize stray full-screen transparent AdSense/CMP fixed overlays
+        try {
+            const fixedOverlays = document.querySelectorAll('div[style*="position: fixed"], div[style*="position:fixed"]');
+            fixedOverlays.forEach(div => {
+                if (div.id && ['feature-lightbox-modal', 'confirmClearDataModal', 'dl-filename-modal', 'mobileNavDrawer'].includes(div.id)) return;
+                const rect = div.getBoundingClientRect();
+                if (rect.width >= window.innerWidth * 0.8 && rect.height >= window.innerHeight * 0.8) {
+                    if (div.style.background === 'transparent' || !div.textContent.trim() || div.style.pointerEvents === 'none') {
+                        div.style.pointerEvents = 'none';
+                        div.style.display = 'none';
+                    }
+                }
+            });
+        } catch (e) {}
     }
 
     function navigateTo(url, push = true) {
