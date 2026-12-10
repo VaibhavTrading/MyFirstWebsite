@@ -1113,20 +1113,7 @@
 
         // Guard against stray third-party viewport locks without blocking active app modals
         ensureInteractiveViewport();
-        if (typeof MutationObserver === 'function' && document.body) {
-            let _lockCheckQueued = false;
-            const _lockObserver = new MutationObserver(function () {
-                if (_lockCheckQueued) return;
-                _lockCheckQueued = true;
-                setTimeout(function () {
-                    _lockCheckQueued = false;
-                    ensureInteractiveViewport();
-                }, 60);
-            });
-            _lockObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'inert', 'aria-hidden'] });
-            _lockObserver.observe(document.body, { attributes: true, attributeFilter: ['style', 'class', 'inert', 'aria-hidden'] });
-        }
-        [1800, 3600, 5500].forEach(function (delayMs) {
+        [1000, 2500, 5000].forEach(function (delayMs) {
             setTimeout(ensureInteractiveViewport, delayMs);
         });
 
