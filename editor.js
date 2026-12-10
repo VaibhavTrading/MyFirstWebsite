@@ -2039,12 +2039,17 @@ function doResize() {
     pxW = Math.max(1, Math.round(pxW));
     pxH = Math.max(1, Math.round(pxH));
 
+    const srcTransparent = imageHasTransparency(IMG);
     const c = getCanvas(pxW, pxH);
     const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!srcTransparent) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, pxW, pxH);
+    }
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(IMG, 0, 0, pxW, pxH);
-    const hasAlpha = canvasHasTransparency(ctx, pxW, pxH);
+    const hasAlpha = srcTransparent && canvasHasTransparency(ctx, pxW, pxH);
     const outUrl = hasAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.97);
     const desc = currentResizeUnit === 'px' ? `${pxW}×${pxH}px` : `${valW}×${valH}${currentResizeUnit} (${pxW}×${pxH}px)`;
     setEditorResult(outUrl, `Resized to ${desc}`);
@@ -2513,12 +2518,19 @@ window.removeWhiteBorder = removeWhiteBorder;
 
 function doCrop(silentAutoCommit = false) {
     if (!IMG) { if (!silentAutoCommit) showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
-    const x = Math.round(clamp(crop.x, 0, IMG.width)), y = Math.round(clamp(crop.y, 0, IMG.height));
-    const w = Math.round(Math.min(crop.w, IMG.width - x)), h = Math.round(Math.min(crop.h, IMG.height - y));
+    const x = Math.round(clamp(crop.x, 0, Math.max(0, IMG.width - 1)));
+    const y = Math.round(clamp(crop.y, 0, Math.max(0, IMG.height - 1)));
+    const w = Math.max(1, Math.min(IMG.width - x, Math.round(crop.w)));
+    const h = Math.max(1, Math.min(IMG.height - y, Math.round(crop.h)));
     if (w < 2 || h < 2) { if (!silentAutoCommit) showEditorStatus('⚠️ Draw a crop rectangle on the canvas first.', 'err'); return; }
     if (!silentAutoCommit) showEditorProgress(true);
+    const srcTransparent = imageHasTransparency(IMG);
     const c = getCanvas(w, h);
     const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!srcTransparent) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+    }
     ctx.drawImage(IMG, x, y, w, h, 0, 0, w, h);
     const autoTrimEl = document.getElementById('cropAutoTrimWhite');
     const shouldTrim = !!(autoTrimEl && autoTrimEl.checked);
@@ -2526,7 +2538,7 @@ function doCrop(silentAutoCommit = false) {
     if (shouldTrim) {
         url = removeWhiteBorder(c);
     } else {
-        const hasAlpha = canvasHasTransparency(ctx, w, h);
+        const hasAlpha = srcTransparent && canvasHasTransparency(ctx, w, h);
         url = c.toDataURL(hasAlpha ? 'image/png' : 'image/jpeg', 0.97);
     }
     const finalW = c.width || w;
@@ -2713,14 +2725,20 @@ function applyCropRotation() {
 function cropFlip(dir) {
     if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     showEditorProgress(true);
+    const srcTransparent = imageHasTransparency(IMG);
     const c = getCanvas(IMG.width, IMG.height), ctx = c.getContext('2d');
+    if (!srcTransparent) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, IMG.width, IMG.height);
+    }
     ctx.save();
     if (dir === 'h') { ctx.translate(IMG.width, 0); ctx.scale(-1, 1); }
     else { ctx.translate(0, IMG.height); ctx.scale(1, -1); }
     ctx.drawImage(IMG, 0, 0);
     ctx.restore();
 
-    setEditorResult(c.toDataURL('image/png'), dir === 'h' ? 'Flipped Horizontal' : 'Flipped Vertical');
+    const url = srcTransparent ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.97);
+    setEditorResult(url, dir === 'h' ? 'Flipped Horizontal' : 'Flipped Vertical');
 }
 
 // ═══ 7. BRIGHTNESS, CONTRAST, SATURATION, HUE & PRO RGB COLOR BALANCE ═══
@@ -2878,9 +2896,16 @@ function applyColorBalanceToImageData(imageData, settings) {
 function renderAdjustedImageCanvas(srcImg, br, ct, sat, hue, useRgb, jpegQuality = 0.97) {
     const natW = srcImg.naturalWidth || srcImg.width;
     const natH = srcImg.naturalHeight || srcImg.height;
+    const srcTransparent = imageHasTransparency(srcImg);
     const c = getCanvas(natW, natH);
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.clearRect(0, 0, natW, natH);
+    ctx.filter = 'none';
+    if (!srcTransparent) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, natW, natH);
+    } else {
+        ctx.clearRect(0, 0, natW, natH);
+    }
     ctx.filter = `brightness(${br}%) contrast(${ct}%) saturate(${sat}%) hue-rotate(${hue}deg)`;
     ctx.drawImage(srcImg, 0, 0, natW, natH);
     ctx.filter = 'none';
@@ -2888,10 +2913,10 @@ function renderAdjustedImageCanvas(srcImg, br, ct, sat, hue, useRgb, jpegQuality
     if (useRgb) {
         const imgData = ctx.getImageData(0, 0, natW, natH);
         applyColorBalanceToImageData(imgData, rgbBalance);
-        hasAlpha = !!imgData._hasAlpha;
+        hasAlpha = srcTransparent && !!imgData._hasAlpha;
         ctx.putImageData(imgData, 0, 0);
     } else {
-        hasAlpha = canvasHasTransparency(ctx, natW, natH);
+        hasAlpha = srcTransparent && canvasHasTransparency(ctx, natW, natH);
     }
     const url = hasAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', jpegQuality);
     c.width = 1;
@@ -2913,7 +2938,7 @@ function getRgbPreviewCanvas(srcImg) {
     const c = document.createElement('canvas');
     c.width = pw;
     c.height = ph;
-    rgbPreviewCache = { img: srcImg, src: srcKey, w: pw, h: ph, canvas: c };
+    rgbPreviewCache = { img: srcImg, src: srcKey, w: pw, h: ph, canvas: c, hasAlpha: imageHasTransparency(srcImg) };
     return c;
 }
 
@@ -2938,15 +2963,22 @@ function liveBrightness() {
     const snap = IMG;
     canvasLivePreview(() => {
         const c = getRgbPreviewCanvas(snap);
+        const srcTransparent = !!rgbPreviewCache.hasAlpha;
         const ctx = c.getContext('2d', { willReadFrequently: true });
-        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.filter = 'none';
+        if (!srcTransparent) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, c.width, c.height);
+        } else {
+            ctx.clearRect(0, 0, c.width, c.height);
+        }
         ctx.filter = filterStr;
         ctx.drawImage(snap, 0, 0, c.width, c.height);
         ctx.filter = 'none';
         const imgData = ctx.getImageData(0, 0, c.width, c.height);
         applyColorBalanceToImageData(imgData, rgbBalance);
         ctx.putImageData(imgData, 0, 0);
-        return imgData._hasAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9);
+        return (srcTransparent && imgData._hasAlpha) ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9);
     }, 35);
 }
 

@@ -6,7 +6,6 @@ import fs from 'fs';
 import path from 'path';
 import vm from 'vm';
 import { defineConfig, type Plugin } from 'vite';
-import { VitePWA } from 'vite-plugin-pwa';
 
 interface StaticRouteMeta {
   slug: string;
@@ -761,19 +760,6 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       smartvleStaticRoutesPlugin(),
-      VitePWA({
-        registerType: 'autoUpdate',
-        injectRegister: false,
-        selfDestroying: true,
-        manifest: false,
-        workbox: {
-          cleanupOutdatedCaches: true,
-        },
-        devOptions: {
-          enabled: false,
-          type: 'module',
-        },
-      }),
       smartvlePostPwaSwSyncPlugin(),
     ],
     resolve: {

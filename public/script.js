@@ -924,7 +924,9 @@ async function loadStudioFromDB() {
 }
 
 onDomReady(() => {
-    loadStudioFromDB();
+    setTimeout(() => {
+        loadStudioFromDB();
+    }, 40);
     const cmEl = document.getElementById('check-crop-marks');
     if (cmEl) {
         cmEl.addEventListener('change', () => scheduleStudioDBSave(150));
@@ -1741,6 +1743,8 @@ function renderRotatedOriginalToCanvas(imgObj) {
         tempCanvas.width = img.width; 
         tempCanvas.height = img.height; 
     }
+    tempCtx.fillStyle = '#ffffff';
+    tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
     tempCtx.translate(tempCanvas.width / 2, tempCanvas.height / 2); 
     tempCtx.rotate((imgObj.rotation * Math.PI) / 180); 
     tempCtx.drawImage(img, -img.width / 2, -img.height / 2);
@@ -2142,7 +2146,15 @@ function processImageTransform() {
     let finalMat = new cv.Mat();
 
     try {
-        cv.warpPerspective(baseSrc, transformed, M_trans, new cv.Size(dynamicWidth, dynamicHeight));
+        cv.warpPerspective(
+            baseSrc,
+            transformed,
+            M_trans,
+            new cv.Size(dynamicWidth, dynamicHeight),
+            cv.INTER_LINEAR,
+            cv.BORDER_CONSTANT,
+            new cv.Scalar(255, 255, 255, 255)
+        );
         
         let alpha = parseFloat(document.getElementById('slider-contrast').value); 
         let beta = parseInt(document.getElementById('slider-brightness').value, 10);
@@ -2193,14 +2205,31 @@ function processImageTransform() {
 
             let bleachedGray = new cv.Mat();
             if (shadowRemovalActive) {
-                let bgEstimate = new cv.Mat(); 
-                let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(51, 51));
-                cv.morphologyEx(outGray, bgEstimate, cv.MORPH_DILATE, bgKernel); 
-                cv.GaussianBlur(bgEstimate, bgEstimate, new cv.Size(51, 51), 0, 0);
+                let bgEstimate = new cv.Mat();
+                let maxShadowDim = 640;
+                let shadowScale = Math.min(1, maxShadowDim / Math.max(1, outGray.cols, outGray.rows));
+                if (shadowScale < 0.99) {
+                    let smallW = Math.max(32, Math.round(outGray.cols * shadowScale));
+                    let smallH = Math.max(32, Math.round(outGray.rows * shadowScale));
+                    let smallGray = new cv.Mat();
+                    let smallBg = new cv.Mat();
+                    let kSize = Math.max(15, Math.round(51 * shadowScale) | 1);
+                    let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(kSize, kSize));
+                    cv.resize(outGray, smallGray, new cv.Size(smallW, smallH), 0, 0, cv.INTER_AREA);
+                    cv.morphologyEx(smallGray, smallBg, cv.MORPH_DILATE, bgKernel);
+                    cv.GaussianBlur(smallBg, smallBg, new cv.Size(kSize, kSize), 0, 0);
+                    cv.resize(smallBg, bgEstimate, outGray.size(), 0, 0, cv.INTER_LINEAR);
+                    smallGray.delete(); smallBg.delete(); bgKernel.delete();
+                } else {
+                    let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(51, 51));
+                    cv.morphologyEx(outGray, bgEstimate, cv.MORPH_DILATE, bgKernel); 
+                    cv.GaussianBlur(bgEstimate, bgEstimate, new cv.Size(51, 51), 0, 0);
+                    bgKernel.delete();
+                }
                 let divided = new cv.Mat(); 
                 cv.divide(outGray, bgEstimate, divided, 255, -1);
                 divided.convertTo(bleachedGray, -1, alpha, beta);
-                bgEstimate.delete(); bgKernel.delete(); divided.delete();
+                bgEstimate.delete(); divided.delete();
             } else {
                 outGray.convertTo(bleachedGray, -1, alpha, beta);
             }
@@ -3044,13 +3073,23 @@ async function confirmDownloadFilenameModal() {
                 }
                 const { jsPDF } = window.jspdf || {};
                 if (jsPDF) {
+                    const pdfCanvas = document.createElement('canvas');
+                    pdfCanvas.width = img.width;
+                    pdfCanvas.height = img.height;
+                    const pdfCtx = pdfCanvas.getContext('2d');
+                    pdfCtx.fillStyle = '#ffffff';
+                    pdfCtx.fillRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+                    pdfCtx.drawImage(img, 0, 0, img.width, img.height);
+                    const safeJpgUrl = pdfCanvas.toDataURL('image/jpeg', 0.96);
+                    pdfCanvas.width = 1;
+                    pdfCanvas.height = 1;
                     const orientation = img.width > img.height ? 'landscape' : 'portrait';
                     const pdf = new jsPDF({
                         orientation: orientation,
                         unit: 'px',
                         format: [img.width, img.height]
                     });
-                    pdf.addImage(currentUrl, 'JPEG', 0, 0, img.width, img.height);
+                    pdf.addImage(safeJpgUrl, 'JPEG', 0, 0, img.width, img.height);
                     pdf.save(finalFilename);
                 } else {
                     let link = document.createElement('a');
