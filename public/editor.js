@@ -341,6 +341,36 @@ function updatePdfWorkspaceInfoBar(toolId) {
 window.updatePdfWorkspaceInfoBar = updatePdfWorkspaceInfoBar;
 
 // ═══ BRIDGE: TRANSFER BETWEEN DOCUMENT STUDIO AND EDITOR ═══
+function openCurrentInEditor() {
+    if (typeof activeIndex === 'undefined' || activeIndex === -1 || !imageArray[activeIndex]) {
+        if (typeof switchMode === 'function') switchMode('EDITOR');
+        showEditorStatus('ℹ️ Switched to Image Editor. Upload an image or use any tool below.', 'info');
+        return;
+    }
+
+    let imgObj = imageArray[activeIndex];
+    let sourceDataUrl = null;
+
+    // Use cropped/processed canvas if available, otherwise rendered rotated original
+    if (typeof tempCurrentCroppedCanvas !== 'undefined' && tempCurrentCroppedCanvas) {
+        sourceDataUrl = tempCurrentCroppedCanvas.toDataURL('image/png');
+    } else if (typeof renderRotatedOriginalToCanvas === 'function') {
+        let baseCanvas = renderRotatedOriginalToCanvas(imgObj);
+        sourceDataUrl = baseCanvas.toDataURL('image/png');
+        if (baseCanvas) {
+            baseCanvas.width = 1;
+            baseCanvas.height = 1;
+        }
+    } else if (imgObj.element && imgObj.element.src) {
+        sourceDataUrl = imgObj.element.src;
+    }
+
+    if (sourceDataUrl) {
+        loadEditorFromDataUrl(sourceDataUrl, imgObj.name || 'document_page');
+        if (typeof switchMode === 'function') switchMode('EDITOR');
+    }
+}
+
 function loadEditorFromDataUrl(dataUrl, name, sourceLabel = 'Document Studio') {
     FNAME = (name || 'image').replace(/\.[^/.]+$/, '');
     IMG_FILE = null;
@@ -382,6 +412,7 @@ function loadEditorFromDataUrl(dataUrl, name, sourceLabel = 'Document Studio') {
         if (deleteImgBtn) deleteImgBtn.style.display = '';
 
         updateImageInfoBar(img, dataUrl, FNAME, null);
+        updateEditorFilenameUI(true);
         pushHistory(dataUrl, `Imported from ${sourceLabel}`);
         showEditorStatus(`✅ Image imported from ${sourceLabel}! Choose any tool below.`, 'ok');
 
@@ -464,9 +495,22 @@ async function getEditorActiveTransferPayload() {
         const hue = document.getElementById('hueSlider')?.value ?? '0';
         const hasRgb = typeof hasActiveRgbBalance === 'function' && hasActiveRgbBalance();
         if (hasRgb || br !== '100' || ct !== '100' || sat !== '100' || hue !== '0') {
-            const rendered = renderAdjustedImageCanvas(IMG, br, ct, sat, hue, hasRgb, 0.97);
-            const ext = rendered.hasAlpha ? 'png' : 'jpg';
-            return await crossItemToFile({ dataUrl: rendered.url, name: `${FNAME || 'image'}_color.${ext}` }, 0);
+            const natW = IMG.naturalWidth || IMG.width;
+            const natH = IMG.naturalHeight || IMG.height;
+            const c = getCanvas(natW, natH);
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.filter = `brightness(${br}%) contrast(${ct}%) saturate(${sat}%) hue-rotate(${hue}deg)`;
+            ctx.drawImage(IMG, 0, 0, natW, natH);
+            ctx.filter = 'none';
+            if (hasRgb && typeof applyColorBalanceToImageData === 'function') {
+                const imgData = ctx.getImageData(0, 0, natW, natH);
+                applyColorBalanceToImageData(imgData, rgbBalance);
+                ctx.putImageData(imgData, 0, 0);
+            }
+            const outUrl = c.toDataURL('image/jpeg', 0.97);
+            c.width = 1;
+            c.height = 1;
+            return await crossItemToFile({ dataUrl: outUrl, name: `${FNAME || 'image'}_color.jpg` }, 0);
         }
     }
 
@@ -1128,7 +1172,6 @@ function switchTool(id, btn, skipRouteSync = false) {
         if (cropCanvasPane) cropCanvasPane.style.display = 'none';
         if (uploadZone) uploadZone.style.display = 'none';
         renderImg2PdfList();
-        if (typeof restoreSessionForTool === 'function') restoreSessionForTool('img2pdf');
     } else if (id === 'pdfcompress') {
         if (pdfOptLeftStage) pdfOptLeftStage.style.display = 'flex';
         if (i2pLeftStage) i2pLeftStage.style.display = 'none';
@@ -1138,7 +1181,6 @@ function switchTool(id, btn, skipRouteSync = false) {
         if (uploadZone) uploadZone.style.display = 'none';
         renderPdfOptPages();
         updatePdfEstimate();
-        if (typeof restoreSessionForTool === 'function') restoreSessionForTool('pdfcompress');
     } else if (id === 'pdfwatermark') {
         if (pdfWmLeftStage) pdfWmLeftStage.style.display = 'flex';
         if (i2pLeftStage) i2pLeftStage.style.display = 'none';
@@ -1147,15 +1189,10 @@ function switchTool(id, btn, skipRouteSync = false) {
         if (cropCanvasPane) cropCanvasPane.style.display = 'none';
         if (uploadZone) uploadZone.style.display = 'none';
         renderPdfWatermarkStageState();
-        if (typeof restoreSessionForTool === 'function') restoreSessionForTool('pdfwatermark');
     } else {
         if (i2pLeftStage) i2pLeftStage.style.display = 'none';
         if (pdfOptLeftStage) pdfOptLeftStage.style.display = 'none';
         if (pdfWmLeftStage) pdfWmLeftStage.style.display = 'none';
-
-        if (!IMG && typeof restoreSessionForTool === 'function') {
-            restoreSessionForTool('editor');
-        }
 
         if (isCrop && IMG) {
             if (singlePreview) singlePreview.style.display = 'none';
@@ -1181,6 +1218,7 @@ function switchTool(id, btn, skipRouteSync = false) {
 
     if (IMG && !isStandalone) {
         updateImageInfoBar(IMG, RESULT || IMG.src, FNAME, IMG_FILE);
+        updateEditorFilenameUI(false);
         if (!isCrop && livePreviewImg && !(id === 'compress' && COMPRESSED_RESULT)) {
             livePreviewImg.src = RESULT || IMG.src;
         }
@@ -1262,6 +1300,7 @@ function loadEditorImg(input) {
             showEditorStatus('✅ Image loaded! Select any editing tool.', 'ok');
             pushHistory(src, 'Original');
             updateImageInfoBar(img, src, FNAME, file);
+            updateEditorFilenameUI(true);
             if (rW) rW.placeholder = img.width;
             if (rH) rH.placeholder = img.height;
             if (changeImgBtn) changeImgBtn.style.display = '';
@@ -1288,34 +1327,22 @@ function showEditorStatus(msg, type) {
     sb.className = 'status-bar ' + type;
 }
 
-let _editorProgressInterval = null;
 function showEditorProgress(v) {
     const pw = document.getElementById('editorProgressWrap');
     const pb = document.getElementById('editorProgressBar');
     if (!pw || !pb) return;
-    if (_editorProgressInterval) {
-        clearInterval(_editorProgressInterval);
-        _editorProgressInterval = null;
-    }
     pw.classList.toggle('show', v);
     if (v) {
         let w = 0;
-        _editorProgressInterval = setInterval(() => {
+        const iv = setInterval(() => {
             w = Math.min(w + 3, 88);
             pb.style.width = w + '%';
-            if (w >= 88) {
-                clearInterval(_editorProgressInterval);
-                _editorProgressInterval = null;
-            }
+            if (w >= 88) clearInterval(iv);
         }, 25);
     }
 }
 
 function finishEditorProgress() {
-    if (_editorProgressInterval) {
-        clearInterval(_editorProgressInterval);
-        _editorProgressInterval = null;
-    }
     const pw = document.getElementById('editorProgressWrap');
     const pb = document.getElementById('editorProgressBar');
     if (!pw || !pb) return;
@@ -1395,8 +1422,58 @@ function setEditorResult(url, label, skipReTrigger = false) {
     }
     showEditorStatus(`✅ ${label}${estKb}. Click ⬇️ Download or 📥 Send to Document Studio.`, 'ok');
     pushHistory(url, label);
+    updateEditorFilenameUI();
     finishEditorProgress();
     scheduleEditorSessionSave('editor', 250);
+}
+
+let CUSTOM_EDITOR_FNAME = '';
+
+function onEditorFilenameInput(val) {
+    CUSTOM_EDITOR_FNAME = (val || '').trim();
+    updateEditorFilenameUI(false);
+}
+
+function resetEditorFilename() {
+    CUSTOM_EDITOR_FNAME = '';
+    const fnInput = document.getElementById('editorDownloadFilename');
+    if (fnInput) fnInput.value = '';
+    updateEditorFilenameUI(true);
+}
+
+function getEditorDownloadFilename(outputExt) {
+    const defaultName = `${FNAME || 'image'}_${TOOL || 'edited'}`;
+    let name = CUSTOM_EDITOR_FNAME || defaultName;
+    // Sanitize invalid filename characters
+    name = name.replace(/[/\\?%*:|"<>]/g, '_').trim();
+    if (!name) name = defaultName;
+
+    const extRegex = new RegExp(`\\.${outputExt}$`, 'i');
+    if (!extRegex.test(name)) {
+        // Strip other existing file extensions if mismatched
+        name = name.replace(/\.[a-zA-Z0-9]+$/, '');
+        name = `${name}.${outputExt}`;
+    }
+    return name;
+}
+
+function updateEditorFilenameUI(forceReset = false) {
+    const fnInput = document.getElementById('editorDownloadFilename');
+    const extEl = document.getElementById('editorFilenameExt');
+    
+    const targetUrl = RESULT || (IMG ? IMG.src : '');
+    const ext = targetUrl.startsWith('data:image/png') ? 'png' : targetUrl.startsWith('data:image/webp') ? 'webp' : 'jpg';
+    
+    if (extEl) extEl.textContent = `.${ext}`;
+    
+    if (fnInput) {
+        const defaultBase = `${FNAME || 'image'}_${TOOL || 'edited'}`;
+        fnInput.placeholder = defaultBase;
+        if (forceReset) {
+            fnInput.value = '';
+            CUSTOM_EDITOR_FNAME = '';
+        }
+    }
 }
 
 function doEditorDownload() {
@@ -1481,6 +1558,18 @@ function canvasLivePreview(fn, delay = 80) {
             console.warn('Live preview error:', e);
         }
     }, delay);
+}
+
+function resetToolPreview() {
+    if (!IMG) return;
+    clearTimeout(liveTimer);
+    const livePreviewImg = document.getElementById('livePreviewImg');
+    if (livePreviewImg) {
+        livePreviewImg.style.filter = 'none';
+        livePreviewImg.style.transform = '';
+        livePreviewImg.src = IMG.src;
+    }
+    showEditorStatus('↺ Preview reset to current saved image.', 'info');
 }
 
 // ═══ 1. COMPRESS / INCREASE ═══
@@ -1588,6 +1677,22 @@ function setSizeMode(m, btn) {
             : 'Adjust controls or click Compress Image';
     }
     scheduleEditorSessionSave('editor', 250);
+}
+
+// Resolution & Quality Detector
+function analyzeCompressSource(srcImg, options = {}) {
+    if (window.SmartOptimizationEngine) {
+        return window.SmartOptimizationEngine.analyzeImageSource(srcImg, options);
+    }
+    const w = srcImg.naturalWidth || srcImg.width || 0;
+    const h = srcImg.naturalHeight || srcImg.height || 0;
+    const mp = (w * h) / 1000000;
+    let category = 'medium';
+    if (mp >= 2.5 || w >= 2000 || h >= 2000) category = 'high';
+    else if (mp < 0.85 || (w <= 900 && h <= 900)) category = 'low';
+    let minQualityFloor = category === 'low' ? 0.82 : (category === 'medium' ? 0.70 : 0.58);
+    let adaptiveQuality = category === 'low' ? 0.92 : (category === 'medium' ? 0.86 : 0.82);
+    return { width: w, height: h, megapixels: mp, category, minQualityFloor, adaptiveQuality };
 }
 
 function onCompressPresetChange() {
@@ -2039,20 +2144,10 @@ function doResize() {
     pxW = Math.max(1, Math.round(pxW));
     pxH = Math.max(1, Math.round(pxH));
 
-    const srcTransparent = imageHasTransparency(IMG);
     const c = getCanvas(pxW, pxH);
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (!srcTransparent) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, pxW, pxH);
-    }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(IMG, 0, 0, pxW, pxH);
-    const hasAlpha = srcTransparent && canvasHasTransparency(ctx, pxW, pxH);
-    const outUrl = hasAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.97);
+    c.getContext('2d').drawImage(IMG, 0, 0, pxW, pxH);
     const desc = currentResizeUnit === 'px' ? `${pxW}×${pxH}px` : `${valW}×${valH}${currentResizeUnit} (${pxW}×${pxH}px)`;
-    setEditorResult(outUrl, `Resized to ${desc}`);
+    setEditorResult(c.toDataURL('image/jpeg', 0.97), `Resized to ${desc}`);
 }
 
 // ═══ 3. CROP (PHOTOSHOP STYLE) ═══
@@ -2062,6 +2157,7 @@ let cropInputRatio = 0;
 let cropDirty = false;
 
 function toPx(v) { return cropUnit === 'cm' ? v / 2.54 * DPI : cropUnit === 'mm' ? v / 25.4 * DPI : v; }
+function fromPx(v) { return cropUnit === 'cm' ? +(v / DPI * 2.54).toFixed(3) : cropUnit === 'mm' ? +(v / DPI * 25.4).toFixed(2) : Math.round(v); }
 
 function onCropWHInput() {
     const cropW = document.getElementById('cropW');
@@ -2113,6 +2209,19 @@ function swapCropWH() {
         return;
     }
     onCropWHInput();
+}
+
+function clearCropWH() {
+    const cropW = document.getElementById('cropW');
+    const cropH = document.getElementById('cropH');
+    cropW.value = '';
+    cropH.value = '';
+    cropInputRatio = 0;
+    cropAR = 0;
+    cropDirty = false;
+    document.querySelectorAll('#aspectPresets .ap-btn').forEach(b => b.classList.remove('active'));
+    const first = document.querySelector('#aspectPresets .ap-btn');
+    if (first) first.classList.add('active');
 }
 
 function setCropUnitFromSelect(u) {
@@ -2499,45 +2608,35 @@ function removeWhiteBorder(croppedCanvas) {
         right--;
     }
 
-    // Trim outer white/transparent border directly on canvas without leaving alpha=0 edges
+    // Make outer white/transparent border pixels transparent so trim-canvas crops cleanly
     if (top > 0 || bottom < h - 1 || left > 0 || right < w - 1) {
-        const trimW = Math.max(1, right - left + 1);
-        const trimH = Math.max(1, bottom - top + 1);
-        const trimmedData = ctx.getImageData(left, top, trimW, trimH);
-        croppedCanvas.width = trimW;
-        croppedCanvas.height = trimH;
-        ctx.clearRect(0, 0, trimW, trimH);
-        ctx.putImageData(trimmedData, 0, 0);
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                if (y < top || y > bottom || x < left || x > right) {
+                    data[(y * w + x) * 4 + 3] = 0;
+                }
+            }
+        }
+        ctx.putImageData(imgData, 0, 0);
     }
 
-    const finalCtx = croppedCanvas.getContext('2d', { willReadFrequently: true });
-    const hasAlpha = finalCtx ? canvasHasTransparency(finalCtx, croppedCanvas.width, croppedCanvas.height) : false;
-    return croppedCanvas.toDataURL(hasAlpha ? 'image/png' : 'image/jpeg', 0.97);
+    const trimFn = getTrimCanvasFn();
+    const trimmedCanvas = trimFn ? trimFn(croppedCanvas) : croppedCanvas;
+    return trimmedCanvas.toDataURL('image/png');
 }
 window.removeWhiteBorder = removeWhiteBorder;
 
 function doCrop(silentAutoCommit = false) {
     if (!IMG) { if (!silentAutoCommit) showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
-    const x = Math.round(clamp(crop.x, 0, Math.max(0, IMG.width - 1)));
-    const y = Math.round(clamp(crop.y, 0, Math.max(0, IMG.height - 1)));
-    const w = Math.max(1, Math.min(IMG.width - x, Math.round(crop.w)));
-    const h = Math.max(1, Math.min(IMG.height - y, Math.round(crop.h)));
+    const x = Math.round(clamp(crop.x, 0, IMG.width)), y = Math.round(clamp(crop.y, 0, IMG.height));
+    const w = Math.round(Math.min(crop.w, IMG.width - x)), h = Math.round(Math.min(crop.h, IMG.height - y));
     if (w < 2 || h < 2) { if (!silentAutoCommit) showEditorStatus('⚠️ Draw a crop rectangle on the canvas first.', 'err'); return; }
     if (!silentAutoCommit) showEditorProgress(true);
-    const srcTransparent = imageHasTransparency(IMG);
     const c = getCanvas(w, h);
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(IMG, x, y, w, h, 0, 0, w, h);
+    c.getContext('2d').drawImage(IMG, x, y, w, h, 0, 0, w, h);
     const autoTrimEl = document.getElementById('cropAutoTrimWhite');
-    const shouldTrim = !!(autoTrimEl && autoTrimEl.checked);
-    let url;
-    if (shouldTrim) {
-        url = removeWhiteBorder(c);
-    } else {
-        url = c.toDataURL('image/jpeg', 0.97);
-    }
+    const shouldTrim = !autoTrimEl || autoTrimEl.checked;
+    const url = shouldTrim ? removeWhiteBorder(c) : c.toDataURL('image/png');
     const finalW = c.width || w;
     const finalH = c.height || h;
     resetCrop();
@@ -2591,15 +2690,10 @@ function liveConvert() {
         }
 
         const c = getCanvas(snap.width, snap.height);
-        const ctx = c.getContext('2d');
-        const supportsAlpha = fmt === 'image/png' || fmt === 'image/webp' || fmt === 'image/avif' || fmt === 'image/x-icon';
-        if (supportsAlpha) {
-            ctx.clearRect(0, 0, c.width, c.height);
-        } else {
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, c.width, c.height);
+        if (fmt === 'image/png' || fmt === 'image/bmp' || fmt === 'image/tiff') {
+            c.getContext('2d').clearRect(0, 0, c.width, c.height);
         }
-        ctx.drawImage(snap, 0, 0);
+        c.getContext('2d').drawImage(snap, 0, 0);
         return c.toDataURL(fmt, q);
     }, 100);
 }
@@ -2623,13 +2717,7 @@ async function doConvert() {
     }
 
     const c = getCanvas(IMG.width, IMG.height);
-    const ctx = c.getContext('2d');
-    const supportsAlpha = fmt === 'image/png' || fmt === 'image/webp' || fmt === 'image/avif' || fmt === 'image/x-icon';
-    if (!supportsAlpha) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, c.width, c.height);
-    }
-    ctx.drawImage(IMG, 0, 0);
+    c.getContext('2d').drawImage(IMG, 0, 0);
     setEditorResult(c.toDataURL(fmt, q), `Converted to ${fmt.split('/')[1].toUpperCase()}`);
 }
 
@@ -2676,13 +2764,16 @@ function setCropAnglePreset(deg) {
         onCropAngleChange(deg);
         return;
     }
-    let next = Number(cropRotationAngle) + Number(deg);
-    if (!Number.isFinite(next)) next = 0;
+    let next = cropRotationAngle + deg;
     while (next > 180) next -= 360;
     while (next < -180) next += 360;
     if (next === -180 && deg > 0) next = 180;
     if (next === 180 && deg < 0) next = -180;
     onCropAngleChange(next);
+}
+
+function adjustCropAngleStep(delta) {
+    onCropAngleChange(cropRotationAngle + delta);
 }
 
 function applyCropRotation() {
@@ -2700,8 +2791,6 @@ function applyCropRotation() {
 
     const c = getCanvas(newW, newH);
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, newW, newH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.translate(newW / 2, newH / 2);
@@ -2712,7 +2801,7 @@ function applyCropRotation() {
     cropRotationAngle = 0;
     onCropAngleChange(0);
 
-    const url = c.toDataURL('image/jpeg', 0.97);
+    const url = c.toDataURL('image/png');
     setEditorResult(url, `Rotated ${appliedAngle}°`);
 }
 
@@ -2720,16 +2809,31 @@ function cropFlip(dir) {
     if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     showEditorProgress(true);
     const c = getCanvas(IMG.width, IMG.height), ctx = c.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, IMG.width, IMG.height);
     ctx.save();
     if (dir === 'h') { ctx.translate(IMG.width, 0); ctx.scale(-1, 1); }
     else { ctx.translate(0, IMG.height); ctx.scale(1, -1); }
     ctx.drawImage(IMG, 0, 0);
     ctx.restore();
 
-    const url = c.toDataURL('image/jpeg', 0.97);
-    setEditorResult(url, dir === 'h' ? 'Flipped Horizontal' : 'Flipped Vertical');
+    setEditorResult(c.toDataURL('image/png'), dir === 'h' ? 'Flipped Horizontal' : 'Flipped Vertical');
+}
+
+function cropRotate(deg) {
+    if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
+    showEditorProgress(true);
+    let ang = ((deg % 360) + 360) % 360;
+    const sw = ang === 90 || ang === 270;
+    const c = getCanvas(sw ? IMG.height : IMG.width, sw ? IMG.width : IMG.height), ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(ang * Math.PI / 180);
+    ctx.drawImage(IMG, -IMG.width / 2, -IMG.height / 2);
+
+    cropRotationAngle = 0;
+    onCropAngleChange(0);
+
+    setEditorResult(c.toDataURL('image/png'), `Rotated ${deg > 0 ? '+' : ''}${deg}°`);
 }
 
 // ═══ 7. BRIGHTNESS, CONTRAST, SATURATION, HUE & PRO RGB COLOR BALANCE ═══
@@ -2806,34 +2910,6 @@ function onRgbBalanceInput() {
     scheduleEditorSessionSave('editor', 350);
 }
 
-function canvasHasTransparency(ctx, w, h) {
-    if (!ctx || !w || !h) return false;
-    try {
-        const data = ctx.getImageData(0, 0, w, h).data;
-        for (let i = 3; i < data.length; i += 4) {
-            if (data[i] < 255) return true;
-        }
-    } catch (_) {}
-    return false;
-}
-
-function imageHasTransparency(img) {
-    if (!img) return false;
-    const w = img.naturalWidth || img.width || 0;
-    const h = img.naturalHeight || img.height || 0;
-    if (!w || !h) return false;
-    const probe = document.createElement('canvas');
-    probe.width = w;
-    probe.height = h;
-    const pCtx = probe.getContext('2d', { willReadFrequently: true });
-    if (!pCtx) return false;
-    pCtx.drawImage(img, 0, 0, w, h);
-    const hasAlpha = canvasHasTransparency(pCtx, w, h);
-    probe.width = 1;
-    probe.height = 1;
-    return hasAlpha;
-}
-
 function applyColorBalanceToImageData(imageData, settings) {
     const data = imageData.data;
     const sh = settings.shadows;
@@ -2841,13 +2917,8 @@ function applyColorBalanceToImageData(imageData, settings) {
     const hi = settings.highlights;
     const preserveLum = !!settings.preserveLuminosity;
     const scaleFactor = 0.0045;
-    let hasAlpha = false;
 
     for (let i = 0; i < data.length; i += 4) {
-        const alpha = data[i + 3];
-        if (alpha < 255) hasAlpha = true;
-        if (alpha === 0) continue;
-
         const origR = data[i] / 255;
         const origG = data[i + 1] / 255;
         const origB = data[i + 2] / 255;
@@ -2880,30 +2951,7 @@ function applyColorBalanceToImageData(imageData, settings) {
         data[i + 1] = g <= 0 ? 0 : (g >= 1 ? 255 : Math.round(g * 255));
         data[i + 2] = b <= 0 ? 0 : (b >= 1 ? 255 : Math.round(b * 255));
     }
-    imageData._hasAlpha = hasAlpha;
     return imageData;
-}
-
-function renderAdjustedImageCanvas(srcImg, br, ct, sat, hue, useRgb, jpegQuality = 0.97) {
-    const natW = srcImg.naturalWidth || srcImg.width;
-    const natH = srcImg.naturalHeight || srcImg.height;
-    const c = getCanvas(natW, natH);
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.filter = 'none';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, natW, natH);
-    ctx.filter = `brightness(${br}%) contrast(${ct}%) saturate(${sat}%) hue-rotate(${hue}deg)`;
-    ctx.drawImage(srcImg, 0, 0, natW, natH);
-    ctx.filter = 'none';
-    if (useRgb) {
-        const imgData = ctx.getImageData(0, 0, natW, natH);
-        applyColorBalanceToImageData(imgData, rgbBalance);
-        ctx.putImageData(imgData, 0, 0);
-    }
-    const url = c.toDataURL('image/jpeg', jpegQuality);
-    c.width = 1;
-    c.height = 1;
-    return { url, hasAlpha: false };
 }
 
 function getRgbPreviewCanvas(srcImg) {
@@ -2920,7 +2968,7 @@ function getRgbPreviewCanvas(srcImg) {
     const c = document.createElement('canvas');
     c.width = pw;
     c.height = ph;
-    rgbPreviewCache = { img: srcImg, src: srcKey, w: pw, h: ph, canvas: c, hasAlpha: imageHasTransparency(srcImg) };
+    rgbPreviewCache = { img: srcImg, src: srcKey, w: pw, h: ph, canvas: c };
     return c;
 }
 
@@ -2945,22 +2993,15 @@ function liveBrightness() {
     const snap = IMG;
     canvasLivePreview(() => {
         const c = getRgbPreviewCanvas(snap);
-        const srcTransparent = !!rgbPreviewCache.hasAlpha;
         const ctx = c.getContext('2d', { willReadFrequently: true });
-        ctx.filter = 'none';
-        if (!srcTransparent) {
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, c.width, c.height);
-        } else {
-            ctx.clearRect(0, 0, c.width, c.height);
-        }
+        ctx.clearRect(0, 0, c.width, c.height);
         ctx.filter = filterStr;
         ctx.drawImage(snap, 0, 0, c.width, c.height);
         ctx.filter = 'none';
         const imgData = ctx.getImageData(0, 0, c.width, c.height);
         applyColorBalanceToImageData(imgData, rgbBalance);
         ctx.putImageData(imgData, 0, 0);
-        return (srcTransparent && imgData._hasAlpha) ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9);
+        return c.toDataURL('image/jpeg', 0.9);
     }, 35);
 }
 
@@ -3010,9 +3051,42 @@ function doBrightness() {
     const ct = document.getElementById('ctSlider').value;
     const sat = document.getElementById('satSlider').value;
     const hue = document.getElementById('hueSlider').value;
-    const rendered = renderAdjustedImageCanvas(IMG, br, ct, sat, hue, hasActiveRgbBalance(), 0.97);
-    setEditorResult(rendered.url, 'Color adjustments applied');
+    const natW = IMG.naturalWidth || IMG.width;
+    const natH = IMG.naturalHeight || IMG.height;
+    const c = getCanvas(natW, natH);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.filter = `brightness(${br}%) contrast(${ct}%) saturate(${sat}%) hue-rotate(${hue}deg)`;
+    ctx.drawImage(IMG, 0, 0, natW, natH);
+    ctx.filter = 'none';
+    if (hasActiveRgbBalance()) {
+        const imgData = ctx.getImageData(0, 0, natW, natH);
+        applyColorBalanceToImageData(imgData, rgbBalance);
+        ctx.putImageData(imgData, 0, 0);
+    }
+    const outUrl = c.toDataURL('image/jpeg', 0.97);
+    setEditorResult(outUrl, 'Color adjustments applied');
     resetBrightness();
+}
+
+// ═══ 9. METADATA VIEWER ═══
+function showMetadata() {
+    if (!IMG) return;
+    const metaTable = document.getElementById('metaTable');
+    if (!metaTable) return;
+    const rows = [
+        ['📄 Name / Label', FNAME || 'image'],
+        ['🎨 Format', IMG_FILE ? IMG_FILE.type : 'image/png'],
+        ['📐 Dimensions', `${IMG.width} × ${IMG.height} px`],
+        ['💾 Estimated Size', `${((IMG.src.length * 3 / 4) / 1024).toFixed(2)} KB`],
+        ['📊 Aspect Ratio', (() => {
+            const g = (a, b) => b ? g(b, a % b) : a;
+            const d = g(IMG.width, IMG.height);
+            return `${IMG.width / d} : ${IMG.height / d}`;
+        })()],
+        ['🕐 Timestamp', new Date().toLocaleString()]
+    ];
+    metaTable.innerHTML = '<table>' + rows.map(r => `<tr><td class="exif-key">${r[0]}</td><td class="exif-val">${r[1]}</td></tr>`).join('') + '</table>';
+    metaTable.style.display = 'block';
 }
 
 // ═══ 11. IMAGE TO PDF (ENHANCED WORKSPACE & COMPILER) ═══
@@ -3253,6 +3327,16 @@ function selectImg2PdfActive(idx) {
     updatePdfWorkspaceInfoBar('img2pdf');
 }
 window.selectImg2PdfActive = selectImg2PdfActive;
+
+function moveImg2Pdf(idx, dir) {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= img2pdfFiles.length) return;
+    const item = img2pdfFiles.splice(idx, 1)[0];
+    img2pdfFiles.splice(targetIdx, 0, item);
+    i2pActiveIdx = targetIdx;
+    renderImg2PdfList();
+    scheduleEditorSessionSave('img2pdf', 200);
+}
 
 function removeImg2Pdf(i) {
     const item = img2pdfFiles[i];
@@ -3830,6 +3914,17 @@ async function selectPdfOptActive(idx) {
     updatePdfWorkspaceInfoBar('pdfcompress');
 }
 window.selectPdfOptActive = selectPdfOptActive;
+
+function movePdfOptPage(idx, dir) {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= pdfOptPages.length) return;
+    const item = pdfOptPages.splice(idx, 1)[0];
+    pdfOptPages.splice(targetIdx, 0, item);
+    pdfOptActiveIdx = targetIdx;
+    renderPdfOptPages();
+    updatePdfEstimate();
+    scheduleEditorSessionSave('pdfopt', 200);
+}
 
 function removePdfOptPage(i) {
     pdfOptPages.splice(i, 1);
@@ -5082,10 +5177,10 @@ onEditorDomReady(() => {
         }
     });
 
-    // Hydrate any cross-studio transfer first, then restore only the currently active tool session
+    // Hydrate any cross-studio transfer first, then restore remaining saved sessions from IndexedDB
     (async () => {
         await checkPendingCrossStudioTransfer();
-        await restoreSessionForTool(TOOL);
+        await restoreAllEditorSessions();
     })();
 });
 
@@ -5111,6 +5206,7 @@ async function saveEditorMainSession() {
 
         const payload = {
             fname: FNAME || 'image',
+            customFname: CUSTOM_EDITOR_FNAME || '',
             fileName: IMG_FILE ? IMG_FILE.name : (FNAME || 'image') + '.png',
             fileType: imgBlob.type || 'image/png',
             fileSize: imgBlob.size || 0,
@@ -5181,6 +5277,7 @@ async function restoreEditorMainSession() {
             img.onload = () => {
                 IMG = img;
                 FNAME = saved.fname || 'image';
+                CUSTOM_EDITOR_FNAME = saved.customFname || '';
                 try {
                     IMG_FILE = new File([saved.imgBlob], saved.fileName || `${FNAME}.png`, { type: saved.fileType || saved.imgBlob.type || 'image/png' });
                 } catch (_) {
@@ -5254,6 +5351,9 @@ async function restoreEditorMainSession() {
                     if (im) im.style.display = sizeMode === 'increase' ? '' : 'none';
                 }
 
+                const fnInp = document.getElementById('editorDownloadFilename');
+                if (fnInp && CUSTOM_EDITOR_FNAME) fnInp.value = CUSTOM_EDITOR_FNAME;
+
                 const origImg = document.getElementById('origImg');
                 const livePreviewImg = document.getElementById('livePreviewImg');
                 const uploadZone = document.getElementById('editorUploadZone');
@@ -5281,6 +5381,7 @@ async function restoreEditorMainSession() {
                 }
 
                 updateURBtns();
+                updateEditorFilenameUI(false);
                 updateImageInfoBar(img, resultDataUrl || imgDataUrl, FNAME, IMG_FILE);
                 if (TOOL === 'crop') initCropDisplay();
                 else if (TOOL === 'brightness') liveBrightness();
@@ -5703,38 +5804,12 @@ async function restorePdfWatermarkSession() {
     }
 }
 
-const _restoredEditorSessions = { editor: false, img2pdf: false, pdfopt: false, pdfwm: false };
-const _restoringToolPromises = {};
-
-async function restoreSessionForTool(toolId) {
-    if (!window.ImagePDFEditorDB) return;
-    const key = toolId === 'img2pdf'
-        ? 'img2pdf'
-        : (toolId === 'pdfcompress' ? 'pdfopt' : (toolId === 'pdfwatermark' ? 'pdfwm' : 'editor'));
-    if (_restoredEditorSessions[key]) return;
-    if (_restoringToolPromises[key]) return _restoringToolPromises[key];
-
-    const runner = (async () => {
-        try {
-            if (key === 'img2pdf') await restoreImg2PdfSession();
-            else if (key === 'pdfopt') await restorePdfOptSession();
-            else if (key === 'pdfwm') await restorePdfWatermarkSession();
-            else await restoreEditorMainSession();
-            _restoredEditorSessions[key] = true;
-        } finally {
-            delete _restoringToolPromises[key];
-        }
-    })();
-    _restoringToolPromises[key] = runner;
-    return runner;
-}
-
 async function restoreAllEditorSessions() {
     if (!window.ImagePDFEditorDB) return;
-    await restoreSessionForTool('editor');
-    await restoreSessionForTool('img2pdf');
-    await restoreSessionForTool('pdfcompress');
-    await restoreSessionForTool('pdfwatermark');
+    await restoreEditorMainSession();
+    await restoreImg2PdfSession();
+    await restorePdfOptSession();
+    await restorePdfWatermarkSession();
 }
 
 window.clearAllEditorSessions = async function() {

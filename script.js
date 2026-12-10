@@ -58,9 +58,8 @@ function initViewportPanAndZoom() {
         let basePanX = 0, basePanY = 0;
 
         vp.addEventListener('wheel', function(e) {
-            if (type === 'src' && (!window.imageArray || window.imageArray.length === 0)) return;
-            if (type === 'dst' && !document.getElementById('canvas-dst')) return;
             e.preventDefault();
+            if (type === 'src' && imageArray.length === 0) return;
             let factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
             if (type === 'src') {
                 zoomSrc = Math.max(0.2, Math.min(10.0, zoomSrc * factor));
@@ -369,10 +368,7 @@ function whenOpenCvReady(callback, options) {
     if (typeof callback === 'function' && cvWaitingCallbacks.indexOf(callback) === -1) {
         cvWaitingCallbacks.push(callback);
     }
-    const downloadPromise = triggerOpenCvDownload(false);
-    if (downloadPromise && typeof downloadPromise.catch === 'function') {
-        downloadPromise.catch(() => {});
-    }
+    triggerOpenCvDownload(false);
     if (cvPollTimer === null) {
         cvTimedOut = false;
         cvPollStartTime = Date.now();
@@ -383,10 +379,6 @@ function whenOpenCvReady(callback, options) {
 
 function ensureOpenCvForActiveStudio() {
     if (!isOpenCvStudioActive()) {
-        hideOpenCvStatusBanner();
-        return;
-    }
-    if (!Array.isArray(imageArray) || imageArray.length === 0 || activeIndex === -1) {
         hideOpenCvStatusBanner();
         return;
     }
@@ -660,9 +652,32 @@ function createCanvasFromDataUrl(dataUrl) {
     });
 }
 
+function cloneImageArray(sourceArr) {
+    if (!Array.isArray(sourceArr)) return [];
+    return sourceArr.map(item => ({
+        id: item.id || (Date.now() + Math.random()),
+        name: item.name,
+        element: item.element,
+        rotation: item.rotation || 0,
+        corners: item.corners ? JSON.parse(JSON.stringify(item.corners)) : null,
+        processedCanvas: null,
+        contrast: item.contrast !== undefined ? item.contrast : 1.0,
+        brightness: item.brightness !== undefined ? item.brightness : 0,
+        saturation: item.saturation !== undefined ? item.saturation : 1.0,
+        sharpness: item.sharpness !== undefined ? item.sharpness : 0,
+        shadowRemoval: !!item.shadowRemoval,
+        filterMode: item.filterMode || 'GRAYSCALE'
+    }));
+}
+
+function updateDBSyncIndicator(synced, isSaving = false) {
+    // DB sync indicator removed per user request
+}
+
 let studioDBSaveTimer = null;
 function scheduleStudioDBSave(delay = 500) {
     clearTimeout(studioDBSaveTimer);
+    updateDBSyncIndicator(false, true);
     studioDBSaveTimer = setTimeout(() => {
         saveStudioToDB(currentMode);
     }, delay);
@@ -924,10 +939,38 @@ async function loadStudioFromDB() {
     }
 }
 
+function importImagesFromOtherStudio() {
+    const otherMode = currentMode === 'ID' ? 'DOC' : 'ID';
+    const sourceArr = otherMode === 'DOC' ? (docStudioState.imageArray || []) : (idStudioState.imageArray || []);
+    if (!sourceArr || sourceArr.length === 0) return;
+
+    let addedCount = 0;
+    sourceArr.forEach(srcItem => {
+        const alreadyExists = imageArray.some(img => img.id === srcItem.id || (img.name === srcItem.name && img.element && srcItem.element && img.element.src === srcItem.element.src));
+        if (!alreadyExists) {
+            imageArray.push({
+                ...srcItem,
+                id: Date.now() + Math.random(),
+                corners: srcItem.corners ? JSON.parse(JSON.stringify(srcItem.corners)) : null,
+                processedCanvas: null
+            });
+            addedCount++;
+        }
+    });
+
+    if (addedCount > 0) {
+        if (activeIndex === -1 && imageArray.length > 0) {
+            setActiveImage(0);
+        } else {
+            rebuildGalleryStrip();
+        }
+        updateButtonStates();
+        saveStudioToDB(currentMode);
+    }
+}
+
 onDomReady(() => {
-    setTimeout(() => {
-        loadStudioFromDB();
-    }, 40);
+    loadStudioFromDB();
     const cmEl = document.getElementById('check-crop-marks');
     if (cmEl) {
         cmEl.addEventListener('change', () => scheduleStudioDBSave(150));
@@ -1744,8 +1787,6 @@ function renderRotatedOriginalToCanvas(imgObj) {
         tempCanvas.width = img.width; 
         tempCanvas.height = img.height; 
     }
-    tempCtx.fillStyle = '#ffffff';
-    tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
     tempCtx.translate(tempCanvas.width / 2, tempCanvas.height / 2); 
     tempCtx.rotate((imgObj.rotation * Math.PI) / 180); 
     tempCtx.drawImage(img, -img.width / 2, -img.height / 2);
@@ -2147,15 +2188,7 @@ function processImageTransform() {
     let finalMat = new cv.Mat();
 
     try {
-        cv.warpPerspective(
-            baseSrc,
-            transformed,
-            M_trans,
-            new cv.Size(dynamicWidth, dynamicHeight),
-            cv.INTER_LINEAR,
-            cv.BORDER_CONSTANT,
-            new cv.Scalar(255, 255, 255, 255)
-        );
+        cv.warpPerspective(baseSrc, transformed, M_trans, new cv.Size(dynamicWidth, dynamicHeight));
         
         let alpha = parseFloat(document.getElementById('slider-contrast').value); 
         let beta = parseInt(document.getElementById('slider-brightness').value, 10);
@@ -2206,31 +2239,14 @@ function processImageTransform() {
 
             let bleachedGray = new cv.Mat();
             if (shadowRemovalActive) {
-                let bgEstimate = new cv.Mat();
-                let maxShadowDim = 640;
-                let shadowScale = Math.min(1, maxShadowDim / Math.max(1, outGray.cols, outGray.rows));
-                if (shadowScale < 0.99) {
-                    let smallW = Math.max(32, Math.round(outGray.cols * shadowScale));
-                    let smallH = Math.max(32, Math.round(outGray.rows * shadowScale));
-                    let smallGray = new cv.Mat();
-                    let smallBg = new cv.Mat();
-                    let kSize = Math.max(15, Math.round(51 * shadowScale) | 1);
-                    let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(kSize, kSize));
-                    cv.resize(outGray, smallGray, new cv.Size(smallW, smallH), 0, 0, cv.INTER_AREA);
-                    cv.morphologyEx(smallGray, smallBg, cv.MORPH_DILATE, bgKernel);
-                    cv.GaussianBlur(smallBg, smallBg, new cv.Size(kSize, kSize), 0, 0);
-                    cv.resize(smallBg, bgEstimate, outGray.size(), 0, 0, cv.INTER_LINEAR);
-                    smallGray.delete(); smallBg.delete(); bgKernel.delete();
-                } else {
-                    let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(51, 51));
-                    cv.morphologyEx(outGray, bgEstimate, cv.MORPH_DILATE, bgKernel); 
-                    cv.GaussianBlur(bgEstimate, bgEstimate, new cv.Size(51, 51), 0, 0);
-                    bgKernel.delete();
-                }
+                let bgEstimate = new cv.Mat(); 
+                let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(51, 51));
+                cv.morphologyEx(outGray, bgEstimate, cv.MORPH_DILATE, bgKernel); 
+                cv.GaussianBlur(bgEstimate, bgEstimate, new cv.Size(51, 51), 0, 0);
                 let divided = new cv.Mat(); 
                 cv.divide(outGray, bgEstimate, divided, 255, -1);
                 divided.convertTo(bleachedGray, -1, alpha, beta);
-                bgEstimate.delete(); divided.delete();
+                bgEstimate.delete(); bgKernel.delete(); divided.delete();
             } else {
                 outGray.convertTo(bleachedGray, -1, alpha, beta);
             }
@@ -3074,23 +3090,13 @@ async function confirmDownloadFilenameModal() {
                 }
                 const { jsPDF } = window.jspdf || {};
                 if (jsPDF) {
-                    const pdfCanvas = document.createElement('canvas');
-                    pdfCanvas.width = img.width;
-                    pdfCanvas.height = img.height;
-                    const pdfCtx = pdfCanvas.getContext('2d');
-                    pdfCtx.fillStyle = '#ffffff';
-                    pdfCtx.fillRect(0, 0, pdfCanvas.width, pdfCanvas.height);
-                    pdfCtx.drawImage(img, 0, 0, img.width, img.height);
-                    const safeJpgUrl = pdfCanvas.toDataURL('image/jpeg', 0.96);
-                    pdfCanvas.width = 1;
-                    pdfCanvas.height = 1;
                     const orientation = img.width > img.height ? 'landscape' : 'portrait';
                     const pdf = new jsPDF({
                         orientation: orientation,
                         unit: 'px',
                         format: [img.width, img.height]
                     });
-                    pdf.addImage(safeJpgUrl, 'JPEG', 0, 0, img.width, img.height);
+                    pdf.addImage(currentUrl, 'JPEG', 0, 0, img.width, img.height);
                     pdf.save(finalFilename);
                 } else {
                     let link = document.createElement('a');

@@ -1,6 +1,3531 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- */typeof pdfjsLib<"u"&&pdfjsLib&&pdfjsLib.GlobalWorkerOptions&&(pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js");let imageArray=[],bucketPairs=[],activeBucketIdx=-1,activeIndex=-1,activeHandle=null,currentMode="DOC",docStudioActiveSubTool="scanner",cvReady=!1,liveTransformFrame=null,transformTimer=null,shadowRemovalActive=!1,docPrintState={x:0,y:0,scale:1,dragging:!1,startX:0,startY:0,baseX:0,baseY:0},filterMode="GRAYSCALE",idLeftCanvas=null,idRightCanvas=null,activeSlot=null,idSlotGeometry={slot1:null,slot2:null},tempCurrentCroppedCanvas=null;function isValidCornerQuad(e){if(!e||!e.tl||!e.tr||!e.br||!e.bl)return!1;let t=Math.hypot((e.tr.x||0)-(e.tl.x||0),(e.tr.y||0)-(e.tl.y||0)),n=Math.hypot((e.br.x||0)-(e.bl.x||0),(e.br.y||0)-(e.bl.y||0)),i=Math.hypot((e.bl.x||0)-(e.tl.x||0),(e.bl.y||0)-(e.tl.y||0)),o=Math.hypot((e.br.x||0)-(e.tr.x||0),(e.br.y||0)-(e.tr.y||0));return(t>10||n>10)&&(i>10||o>10)}let corners={tl:{x:0,y:0},tr:{x:100,y:0},br:{x:100,y:100},bl:{x:0,y:100}},zoomSrc=1,panSrc={x:0,y:0},zoomDst=1,panDst={x:0,y:0};function updateContainerTransform(e){let t=document.getElementById(e==="src"?"container-src":currentMode==="ID"?"container-id-dst":"container-dst"),n=e==="src"?zoomSrc:zoomDst,i=e==="src"?panSrc:panDst;t&&(t.style.transform=`translate(${i.x}px, ${i.y}px) scale(${n})`,t.style.transformOrigin="center center")}function initViewportPanAndZoom(){["src","dst"].forEach(t=>{let n=document.getElementById(`viewport-${t}`),i=document.getElementById(`container-${t}`);if(!n||!i)return;let o=!1,r=0,a=0,s=0,l=0;n.addEventListener("wheel",function(d){if(t==="src"&&(!window.imageArray||window.imageArray.length===0)||t==="dst"&&!document.getElementById("canvas-dst"))return;d.preventDefault();let u=d.deltaY<0?1.15:1/1.15;if(t==="src"){zoomSrc=Math.max(.2,Math.min(10,zoomSrc*u)),updateContainerTransform("src");let f=document.getElementById("badge-src-dim");f&&(f.innerText=`Zoom: ${Math.round(zoomSrc*100)}%`)}else{zoomDst=Math.max(.2,Math.min(10,zoomDst*u)),updateContainerTransform("dst");let f=document.getElementById("badge-dst-dim");f&&(f.innerText=`Zoom: ${Math.round(zoomDst*100)}%`)}},{passive:!1}),n.addEventListener("mousedown",function(d){d.target.classList.contains("corner-handle")||t==="src"&&imageArray.length===0||(o=!0,r=d.clientX,a=d.clientY,s=t==="src"?panSrc.x:panDst.x,l=t==="src"?panSrc.y:panDst.y,n.classList.add("panning"),d.preventDefault())}),window.addEventListener("mousemove",function(d){if(!o)return;let u=d.clientX-r,f=d.clientY-a;t==="src"?(panSrc.x=s+u,panSrc.y=l+f,updateContainerTransform("src")):(panDst.x=s+u,panDst.y=l+f,updateContainerTransform("dst"))}),window.addEventListener("mouseup",function(d){o&&(o=!1,n.classList.remove("panning"))}),n.addEventListener("touchstart",function(d){d.target.classList.contains("corner-handle")||d.touches.length===1&&(o=!0,r=d.touches[0].clientX,a=d.touches[0].clientY,s=t==="src"?panSrc.x:panDst.x,l=t==="src"?panSrc.y:panDst.y)},{passive:!0}),window.addEventListener("touchmove",function(d){if(!o||d.touches.length!==1)return;let u=d.touches[0].clientX-r,f=d.touches[0].clientY-a;t==="src"?(panSrc.x=s+u,panSrc.y=l+f,updateContainerTransform("src")):(panDst.x=s+u,panDst.y=l+f,updateContainerTransform("dst"))},{passive:!0}),window.addEventListener("touchend",function(){o=!1})});let e=document.getElementById("canvas-id-dst");e&&e.addEventListener("click",function(t){if(currentMode!=="ID")return;let n=e.getBoundingClientRect(),i=e.width/n.width,o=e.height/n.height,r=(t.clientX-n.left)*i,a=(t.clientY-n.top)*o;idSlotGeometry.slot1&&a>=idSlotGeometry.slot1.y&&a<=idSlotGeometry.slot1.y+idSlotGeometry.slot1.h?(activeSlot="left",drawIDPreviewComposite()):idSlotGeometry.slot2&&a>=idSlotGeometry.slot2.y&&a<=idSlotGeometry.slot2.y+idSlotGeometry.slot2.h&&(activeSlot="right",drawIDPreviewComposite())})}function onDomReady(e){typeof document<"u"&&document.readyState!=="loading"?e():typeof window<"u"&&window.addEventListener("DOMContentLoaded",e)}onDomReady(initViewportPanAndZoom);let cvPollTimer=null,cvPollStartTime=0,cvTimedOut=!1,cvWaitingCallbacks=[],cvLoadStarted=!1;const OPENCV_POLL_INTERVAL_MS=120,OPENCV_MAX_WAIT_MS=25e3,OPENCV_CDN_URL="https://docs.opencv.org/4.5.4/opencv.js";function isOpenCvAvailable(){return typeof cv<"u"&&!!cv&&!!cv.Mat}function isOpenCvStudioActive(){return typeof currentMode>"u"?!1:currentMode==="ID"||currentMode==="DOC"&&(typeof docStudioActiveSubTool>"u"||docStudioActiveSubTool==="scanner")}function ensureOpenCvBannerElement(){if(typeof document>"u")return null;let e=document.getElementById("opencv-status-banner");if(e)return e;const t=document.getElementById("enhancer-main-workspace"),n=t?t.querySelector(".preview-column"):null;if(!t||!n)return null;e=document.createElement("div"),e.id="opencv-status-banner",e.setAttribute("role","status"),e.style.cssText="display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 14px;border-radius:10px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;font-size:12.5px;font-weight:600;",e.innerHTML='<span id="opencv-status-text">Document scanning engine (OpenCV) could not load.</span><span style="display:inline-flex;align-items:center;gap:8px;"><button type="button" id="opencv-retry-btn" style="padding:5px 12px;border-radius:7px;border:1px solid #4338ca;background:#4338ca;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Retry Engine</button><button type="button" id="opencv-dismiss-btn" style="padding:5px 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:12px;font-weight:600;cursor:pointer;">Dismiss</button></span>',n.insertBefore(e,n.firstChild);const i=document.getElementById("opencv-retry-btn");i&&i.addEventListener("click",function(){typeof window.retryOpenCvLoad=="function"&&window.retryOpenCvLoad()});const o=document.getElementById("opencv-dismiss-btn");return o&&o.addEventListener("click",function(){hideOpenCvStatusBanner()}),e}function showOpenCvStatusBanner(e){if(typeof document>"u"||!isOpenCvStudioActive()&&e!=="loading")return;const t=ensureOpenCvBannerElement();if(!t)return;const n=document.getElementById("opencv-status-text"),i=document.getElementById("opencv-retry-btn");e==="loading"?(t.style.borderColor="#bfdbfe",t.style.background="#eff6ff",t.style.color="#1e3a8a",n&&(n.textContent="Reloading document scanning engine (OpenCV)..."),i&&(i.style.display="none")):e==="timeout"?(t.style.borderColor="#fde68a",t.style.background="#fffbeb",t.style.color="#92400e",n&&(n.textContent="Document scanning engine (OpenCV) is taking longer than expected. Click Retry Engine or check your network."),i&&(i.style.display="inline-block")):(t.style.borderColor="#fecaca",t.style.background="#fef2f2",t.style.color="#991b1b",n&&(n.textContent="Document scanning engine (OpenCV) failed to load from CDN. Check your connection and click Retry Engine. Images can still be exported to PDF."),i&&(i.style.display="inline-block")),t.style.display="flex"}function hideOpenCvStatusBanner(){if(typeof document>"u")return;const e=document.getElementById("opencv-status-banner");e&&(e.style.display="none")}function stopOpenCvPolling(e=!0){cvPollTimer!==null&&(clearTimeout(cvPollTimer),cvPollTimer=null),e&&(cvWaitingCallbacks=[])}function flushOpenCvCallbacks(){const e=cvWaitingCallbacks.slice();cvWaitingCallbacks=[],e.forEach(t=>{try{typeof t=="function"&&t()}catch(n){console.warn("OpenCV ready callback error:",n)}})}function pollOpenCvTick(){if(cvPollTimer=null,isOpenCvAvailable()){cvReady=!0,cvTimedOut=!1,hideOpenCvStatusBanner(),flushOpenCvCallbacks();return}if(typeof window<"u"&&window._cvLoadError===!0){cvReady=!1,stopOpenCvPolling(!0),showOpenCvStatusBanner("error");return}if(Date.now()-cvPollStartTime>=OPENCV_MAX_WAIT_MS){cvReady=!1,cvTimedOut=!0,stopOpenCvPolling(!0),showOpenCvStatusBanner("timeout");return}cvPollTimer=setTimeout(pollOpenCvTick,OPENCV_POLL_INTERVAL_MS)}function triggerOpenCvDownload(e=!1){return isOpenCvAvailable()?(cvReady=!0,cvTimedOut=!1,hideOpenCvStatusBanner(),flushOpenCvCallbacks(),Promise.resolve(window.cv)):cvLoadStarted&&!e?null:typeof window<"u"&&window.SmartVleLibs&&typeof window.SmartVleLibs.loadOpenCV=="function"?(cvLoadStarted=!0,window._cvLoadError=!1,cvTimedOut=!1,window.SmartVleLibs.loadOpenCV({forceRetry:!!e}).then(()=>(cvReady=!0,cvTimedOut=!1,hideOpenCvStatusBanner(),flushOpenCvCallbacks(),window.cv)).catch(t=>{cvReady=!1;const n=t&&/timed out/i.test(String(t.message||""));throw cvTimedOut=n,stopOpenCvPolling(!0),showOpenCvStatusBanner(n?"timeout":"error"),t})):null}function whenOpenCvReady(e,t){const n=t||{};if(isOpenCvAvailable()){cvReady=!0,cvTimedOut=!1,stopOpenCvPolling(!1),hideOpenCvStatusBanner();const o=typeof e=="function"&&cvWaitingCallbacks.indexOf(e)!==-1;return flushOpenCvCallbacks(),typeof e=="function"&&!o&&e(),"ready"}if(typeof window<"u"&&window._cvLoadError===!0)return cvReady=!1,stopOpenCvPolling(!0),(isOpenCvStudioActive()||n.showError)&&showOpenCvStatusBanner("error"),typeof n.onError=="function"&&n.onError("error"),"error";if(n.onlyIfRequired&&!isOpenCvStudioActive())return"skipped";typeof e=="function"&&cvWaitingCallbacks.indexOf(e)===-1&&cvWaitingCallbacks.push(e);const i=triggerOpenCvDownload(!1);return i&&typeof i.catch=="function"&&i.catch(()=>{}),cvPollTimer===null&&(cvTimedOut=!1,cvPollStartTime=Date.now(),cvPollTimer=setTimeout(pollOpenCvTick,OPENCV_POLL_INTERVAL_MS)),"waiting"}function ensureOpenCvForActiveStudio(){if(!isOpenCvStudioActive()){hideOpenCvStatusBanner();return}if(!Array.isArray(imageArray)||imageArray.length===0||activeIndex===-1){hideOpenCvStatusBanner();return}if(isOpenCvAvailable()){cvReady=!0,cvTimedOut=!1,hideOpenCvStatusBanner();return}if(typeof window<"u"&&window._cvLoadError===!0){showOpenCvStatusBanner("error");return}if(cvTimedOut){showOpenCvStatusBanner("timeout");return}whenOpenCvReady(()=>{isOpenCvStudioActive()&&typeof activeIndex<"u"&&activeIndex!==-1&&processImageTransform()},{onlyIfRequired:!0})}window.retryOpenCvLoad=function(){if(typeof window<"u"&&(window._cvLoadError=!1),cvTimedOut=!1,cvLoadStarted=!1,stopOpenCvPolling(!1),isOpenCvAvailable()){cvReady=!0,hideOpenCvStatusBanner(),flushOpenCvCallbacks(),isOpenCvStudioActive()&&typeof activeIndex<"u"&&activeIndex!==-1&&processImageTransform();return}showOpenCvStatusBanner("loading");const e=triggerOpenCvDownload(!0);if(e){e.then(()=>{isOpenCvStudioActive()&&typeof activeIndex<"u"&&activeIndex!==-1&&processImageTransform()}).catch(()=>{});return}if(typeof document<"u"&&document.head){const t=document.createElement("script");t.type="text/javascript",t.async=!0,t.src=`${OPENCV_CDN_URL}?retry=${Date.now()}`,t.onerror=function(){typeof window<"u"&&(window._cvLoadError=!0),stopOpenCvPolling(!0),showOpenCvStatusBanner("error")},t.onload=function(){whenOpenCvReady(()=>{isOpenCvStudioActive()&&typeof activeIndex<"u"&&activeIndex!==-1&&processImageTransform()})},document.head.appendChild(t)}whenOpenCvReady(()=>{isOpenCvStudioActive()&&typeof activeIndex<"u"&&activeIndex!==-1&&processImageTransform()})};let studioSessionToken=0;function scheduleLiveTransform(e=80){if(activeIndex===-1)return;clearTimeout(transformTimer);const t=studioSessionToken,n=currentMode;transformTimer=setTimeout(()=>{liveTransformFrame||(liveTransformFrame=requestAnimationFrame(()=>{liveTransformFrame=null,!(t!==studioSessionToken||n!==currentMode)&&processImageTransform()}))},e)}window.DocIDStudioDB||(window.DocIDStudioDB={dbName:"Monu_DocIDStudio_DB",version:2,db:null,async init(){return this.db?this.db:new Promise((e,t)=>{const n=indexedDB.open(this.dbName,this.version);n.onupgradeneeded=i=>{const o=i.target.result;o.objectStoreNames.contains("projects")||o.createObjectStore("projects",{keyPath:"id"}),o.objectStoreNames.contains("idCardData")||o.createObjectStore("idCardData",{keyPath:"id"}),o.objectStoreNames.contains("documentData")||o.createObjectStore("documentData",{keyPath:"id"}),o.objectStoreNames.contains("sharedImages")||o.createObjectStore("sharedImages",{keyPath:"id"}),o.objectStoreNames.contains("settings")||o.createObjectStore("settings",{keyPath:"key"})},n.onsuccess=i=>{this.db=i.target.result,e(this.db)},n.onerror=i=>t(i.target.error)})},async put(e,t){try{const n=await this.init();return new Promise((i,o)=>{const r=n.transaction(e,"readwrite");r.objectStore(e).put(t),r.oncomplete=()=>i(!0),r.onerror=s=>o(s.target.error)})}catch(n){return console.warn(`DocIDStudioDB put error in ${e}:`,n),!1}},async get(e,t){try{const n=await this.init();return new Promise((i,o)=>{const s=n.transaction(e,"readonly").objectStore(e).get(t);s.onsuccess=()=>i(s.result?s.result:null),s.onerror=l=>o(l.target.error)})}catch(n){return console.warn(`DocIDStudioDB get error in ${e}:`,n),null}},async delete(e,t){try{const n=await this.init();return new Promise((i,o)=>{const r=n.transaction(e,"readwrite");r.objectStore(e).delete(t),r.oncomplete=()=>i(!0),r.onerror=s=>o(s.target.error)})}catch(n){return console.warn(`DocIDStudioDB delete error in ${e}:`,n),!1}},async getAll(e){try{const t=await this.init();return new Promise((n,i)=>{const a=t.transaction(e,"readonly").objectStore(e).getAll();a.onsuccess=()=>n(a.result||[]),a.onerror=s=>i(s.target.error)})}catch(t){return console.warn(`DocIDStudioDB getAll error in ${e}:`,t),[]}},async saveState(e,t){return this.put("projects",{id:e,timestamp:Date.now(),data:t})},async getState(e){const t=await this.get("projects",e);return t?t.data:null}});function serializeImageItem(e){if(!e)return null;let t="";return e.element&&e.element.src&&(t=e.element.src),{id:e.id||Date.now()+Math.random(),name:e.name||"document_page",dataUrl:t,rotation:e.rotation||0,corners:e.corners?JSON.parse(JSON.stringify(e.corners)):null,contrast:e.contrast!==void 0?e.contrast:1,brightness:e.brightness!==void 0?e.brightness:0,saturation:e.saturation!==void 0?e.saturation:1,sharpness:e.sharpness!==void 0?e.sharpness:0,shadowRemoval:!!e.shadowRemoval,filterMode:e.filterMode||"GRAYSCALE"}}function deserializeImageItem(e){return new Promise(t=>{if(!e||!e.dataUrl)return t(null);let n=new Image;n.onload=()=>{t({id:e.id||Date.now()+Math.random(),name:e.name||"document_page",element:n,rotation:e.rotation||0,corners:e.corners?JSON.parse(JSON.stringify(e.corners)):null,processedCanvas:null,contrast:e.contrast!==void 0?e.contrast:1,brightness:e.brightness!==void 0?e.brightness:0,saturation:e.saturation!==void 0?e.saturation:1,sharpness:e.sharpness!==void 0?e.sharpness:0,shadowRemoval:!!e.shadowRemoval,filterMode:e.filterMode||"GRAYSCALE"})},n.onerror=()=>{console.warn("Could not deserialize image from dataUrl:",e.name),t(null)},n.src=e.dataUrl})}function createCanvasFromDataUrl(e){return e?new Promise(t=>{let n=new Image;n.onload=()=>{let i=document.createElement("canvas");i.width=n.naturalWidth||n.width,i.height=n.naturalHeight||n.height,i.getContext("2d").drawImage(n,0,0),t(i)},n.onerror=()=>t(null),n.src=e}):Promise.resolve(null)}let studioDBSaveTimer=null;function scheduleStudioDBSave(e=500){clearTimeout(studioDBSaveTimer),studioDBSaveTimer=setTimeout(()=>{saveStudioToDB(currentMode)},e)}async function saveStudioToDB(e){if(!dbLoaded)return;const t=e||currentMode;if(!(t!=="DOC"&&t!=="ID")){saveStudioState(t);try{await window.DocIDStudioDB.init();const n=(imageArray||[]).map(serializeImageItem).filter(Boolean),i={id:"session",images:n,activeIndex,corners,filterMode,shadowRemovalActive,contrast:docStudioState.contrast,brightness:docStudioState.brightness,saturation:docStudioState.saturation,sharpness:docStudioState.sharpness,rotation:docStudioState.rotation,zoomSrc:docStudioState.zoomSrc,panSrc:docStudioState.panSrc,zoomDst:docStudioState.zoomDst,panDst:docStudioState.panDst,updatedAt:Date.now()};await window.DocIDStudioDB.put("documentData",i);const o=(idStudioState.bucketPairs||[]).map(a=>({id:a.id,leftData:a.left?a.left.toDataURL("image/png"):null,rightData:a.right?a.right.toDataURL("image/png"):null})),r={id:"session",images:n,activeIndex,corners,filterMode,shadowRemovalActive,contrast:idStudioState.contrast,brightness:idStudioState.brightness,saturation:idStudioState.saturation,sharpness:idStudioState.sharpness,rotation:idStudioState.rotation,idLeftDataUrl:idStudioState.idLeftCanvas?idStudioState.idLeftCanvas.toDataURL("image/png"):null,idRightDataUrl:idStudioState.idRightCanvas?idStudioState.idRightCanvas.toDataURL("image/png"):null,activeSlot:idStudioState.activeSlot,idSlotGeometry:idStudioState.idSlotGeometry,bucketPairs:o,activeBucketIdx:idStudioState.activeBucketIdx,idOrientation:idStudioState.idOrientation,checkCropMarks:idStudioState.checkCropMarks,zoomSrc:idStudioState.zoomSrc,panSrc:idStudioState.panSrc,zoomDst:idStudioState.zoomDst,panDst:idStudioState.panDst,updatedAt:Date.now()};await window.DocIDStudioDB.put("idCardData",r)}catch(n){n&&(n.name==="QuotaExceededError"||n.code===22)?console.warn("saveStudioToDB quota exceeded \u2014 keeping in-memory workspace intact."):console.warn("saveStudioToDB error:",n)}}}let dbLoaded=!1;async function loadStudioFromDB(){if(!dbLoaded)try{await window.DocIDStudioDB.init();const e=await window.DocIDStudioDB.get("documentData","session"),t=await window.DocIDStudioDB.get("idCardData","session");e&&(e.contrast!==void 0&&(docStudioState.contrast=e.contrast),e.brightness!==void 0&&(docStudioState.brightness=e.brightness),e.saturation!==void 0&&(docStudioState.saturation=e.saturation),e.sharpness!==void 0&&(docStudioState.sharpness=e.sharpness),e.rotation!==void 0&&(docStudioState.rotation=e.rotation),e.filterMode&&(docStudioState.filterMode=e.filterMode),e.shadowRemovalActive!==void 0&&(docStudioState.shadowRemovalActive=!!e.shadowRemovalActive),e.zoomSrc!==void 0&&(docStudioState.zoomSrc=e.zoomSrc),e.panSrc&&(docStudioState.panSrc=e.panSrc),e.zoomDst!==void 0&&(docStudioState.zoomDst=e.zoomDst),e.panDst&&(docStudioState.panDst=e.panDst),e.corners&&(docStudioState.corners=e.corners),e.activeIndex!==void 0&&(docStudioState.activeIndex=e.activeIndex));let n=[];const i=currentMode==="ID"&&t&&Array.isArray(t.images)&&t.images.length>0?t:e&&Array.isArray(e.images)&&e.images.length>0?e:t&&Array.isArray(t.images)&&t.images.length>0?t:null;if(i&&Array.isArray(i.images))for(const o of i.images){const r=await deserializeImageItem(o);r&&n.push(r)}if(n.length>0&&(imageArray=imageArray.length>0?n.concat(imageArray):n,activeIndex=Math.min(Math.max(0,i.activeIndex!==void 0?i.activeIndex:0),imageArray.length-1),i.corners&&(corners=i.corners),i.filterMode&&(filterMode=i.filterMode),shadowRemovalActive=!!i.shadowRemovalActive),t&&(t.contrast!==void 0&&(idStudioState.contrast=t.contrast),t.brightness!==void 0&&(idStudioState.brightness=t.brightness),t.saturation!==void 0&&(idStudioState.saturation=t.saturation),t.sharpness!==void 0&&(idStudioState.sharpness=t.sharpness),t.rotation!==void 0&&(idStudioState.rotation=t.rotation),t.filterMode&&(idStudioState.filterMode=t.filterMode),t.shadowRemovalActive!==void 0&&(idStudioState.shadowRemovalActive=!!t.shadowRemovalActive),t.activeSlot!==void 0&&(idStudioState.activeSlot=t.activeSlot,activeSlot=t.activeSlot),t.idSlotGeometry&&(idStudioState.idSlotGeometry=t.idSlotGeometry,idSlotGeometry=t.idSlotGeometry),t.idOrientation&&(idStudioState.idOrientation=t.idOrientation),t.checkCropMarks!==void 0&&(idStudioState.checkCropMarks=!!t.checkCropMarks),t.zoomSrc!==void 0&&(idStudioState.zoomSrc=t.zoomSrc),t.panSrc&&(idStudioState.panSrc=t.panSrc),t.zoomDst!==void 0&&(idStudioState.zoomDst=t.zoomDst),t.panDst&&(idStudioState.panDst=t.panDst),t.idLeftDataUrl&&(idStudioState.idLeftCanvas=await createCanvasFromDataUrl(t.idLeftDataUrl),idLeftCanvas=idStudioState.idLeftCanvas),t.idRightDataUrl&&(idStudioState.idRightCanvas=await createCanvasFromDataUrl(t.idRightDataUrl),idRightCanvas=idStudioState.idRightCanvas),Array.isArray(t.bucketPairs)&&t.bucketPairs.length>0)){const o=[];for(const r of t.bucketPairs){const a=await createCanvasFromDataUrl(r.leftData),s=await createCanvasFromDataUrl(r.rightData);o.push({id:r.id,left:a,right:s})}idStudioState.bucketPairs=o,bucketPairs=idStudioState.bucketPairs,activeBucketIdx=t.activeBucketIdx!==void 0?t.activeBucketIdx:-1}dbLoaded=!0;try{if(sessionStorage.getItem("monu_pending_doc_transfer")==="1"&&window.ImagePDFEditorDB){sessionStorage.removeItem("monu_pending_doc_transfer");const o=await window.ImagePDFEditorDB.getEditorData("pending_doc_studio_transfer");if(o&&o.dataUrl){await window.ImagePDFEditorDB.saveEditorData("pending_doc_studio_transfer",null);const r=await new Promise((a,s)=>{const l=new Image;l.onload=()=>a(l),l.onerror=s,l.src=o.dataUrl});if(activeIndex!==-1&&imageArray[activeIndex]){const a=imageArray[activeIndex];a.element=r,a.rotation=0,a.corners=null,a.cornersDisplayDim=null,a.processedCanvas=null}else imageArray.push({id:Date.now()+Math.random(),name:o.name||"edited_document.png",element:r,rotation:0,corners:null,cornersDisplayDim:null,processedCanvas:null,contrast:1,brightness:0,saturation:1,sharpness:0,shadowRemoval:!1,filterMode:"GRAYSCALE"}),activeIndex=imageArray.length-1;corners=null,typeof docStudioState<"u"&&(docStudioState.activeIndex=activeIndex,docStudioState.corners=null),saveStudioToDB("DOC")}}}catch(o){console.warn("Pending Doc Studio transfer restore warning:",o)}if(currentMode==="DOC"){rebuildGalleryStrip(),updateButtonStates();const o=document.getElementById("canvas-src"),r=document.getElementById("container-src"),a=document.getElementById("src-empty-msg"),s=document.getElementById("canvas-dst"),l=document.getElementById("doc-dst-empty-msg");imageArray.length>0&&activeIndex!==-1&&imageArray[activeIndex]&&(o&&(o.style.display="block"),r&&(r.style.display="inline-block"),a&&(a.style.display="none"),s&&(s.style.display="block"),l&&(l.style.display="none"),setActiveImage(activeIndex))}else if(currentMode==="ID"){const o=document.getElementById("control-id-orientation");o&&idStudioState.idOrientation&&(o.value=idStudioState.idOrientation);const r=document.getElementById("check-crop-marks");r&&(r.checked=idStudioState.checkCropMarks!==!1),rebuildGalleryStrip(),rebuildBucketDOM(),updateButtonStates(),drawIDPreviewComposite();const a=document.getElementById("canvas-src"),s=document.getElementById("container-src"),l=document.getElementById("src-empty-msg");imageArray.length>0&&activeIndex!==-1&&imageArray[activeIndex]&&(a&&(a.style.display="block"),s&&(s.style.display="inline-block"),l&&(l.style.display="none"),setActiveImage(activeIndex))}}catch(e){console.warn("loadStudioFromDB error:",e)}finally{dbLoaded=!0}}onDomReady(()=>{setTimeout(()=>{loadStudioFromDB()},40);const e=document.getElementById("check-crop-marks");e&&e.addEventListener("change",()=>scheduleStudioDBSave(150))}),window.addEventListener("pagehide",()=>{(currentMode==="DOC"||currentMode==="ID")&&saveStudioToDB(currentMode)}),document.addEventListener("visibilitychange",()=>{document.visibilityState==="hidden"&&(currentMode==="DOC"||currentMode==="ID")&&saveStudioToDB(currentMode)});const docStudioState={activeIndex:-1,corners:null,tempCurrentCroppedCanvas:null,filterMode:"GRAYSCALE",shadowRemovalActive:!1,contrast:1.6,brightness:-135,saturation:1,sharpness:0,rotation:0,zoomSrc:1,panSrc:{x:0,y:0},zoomDst:1,panDst:{x:0,y:0}},idStudioState={activeIndex:-1,corners:null,tempCurrentCroppedCanvas:null,filterMode:"GRAYSCALE",shadowRemovalActive:!1,contrast:1.6,brightness:-135,saturation:1,sharpness:0,rotation:0,idLeftCanvas:null,idRightCanvas:null,activeSlot:null,idSlotGeometry:{slot1:null,slot2:null},bucketPairs:[],activeBucketIdx:-1,idOrientation:"H",checkCropMarks:!0,zoomSrc:1,panSrc:{x:0,y:0},zoomDst:1,panDst:{x:0,y:0}};function saveStudioState(e){saveCurrentActiveImageState();const t=document.getElementById("slider-contrast"),n=document.getElementById("slider-brightness"),i=document.getElementById("slider-saturation"),o=document.getElementById("slider-sharpness"),r=document.getElementById("control-rotation");let a=document.getElementById("canvas-src"),s=a?parseFloat(a.style.width)||a.width:0,l=a?parseFloat(a.style.height)||a.height:0,d=null;if(s>0&&l>0&&corners&&isValidCornerQuad(corners)?d={tl:{x:corners.tl.x/s,y:corners.tl.y/l},tr:{x:corners.tr.x/s,y:corners.tr.y/l},br:{x:corners.br.x/s,y:corners.br.y/l},bl:{x:corners.bl.x/s,y:corners.bl.y/l}}:corners&&isValidCornerQuad(corners)&&(d=JSON.parse(JSON.stringify(corners))),e==="DOC")docStudioState.activeIndex=activeIndex,docStudioState.corners=d,docStudioState.tempCurrentCroppedCanvas=tempCurrentCroppedCanvas,docStudioState.filterMode=filterMode,docStudioState.shadowRemovalActive=shadowRemovalActive,docStudioState.contrast=t?parseFloat(t.value):1.6,docStudioState.brightness=n?parseInt(n.value,10):-135,docStudioState.saturation=i?parseFloat(i.value):1,docStudioState.sharpness=o?parseFloat(o.value):0,docStudioState.rotation=r?parseInt(r.value,10):0,docStudioState.zoomSrc=zoomSrc,docStudioState.panSrc={...panSrc},docStudioState.zoomDst=zoomDst,docStudioState.panDst={...panDst};else if(e==="ID"){idStudioState.activeIndex=activeIndex,idStudioState.corners=d,idStudioState.tempCurrentCroppedCanvas=tempCurrentCroppedCanvas,idStudioState.filterMode=filterMode,idStudioState.shadowRemovalActive=shadowRemovalActive,idStudioState.contrast=t?parseFloat(t.value):1.6,idStudioState.brightness=n?parseInt(n.value,10):-135,idStudioState.saturation=i?parseFloat(i.value):1,idStudioState.sharpness=o?parseFloat(o.value):0,idStudioState.rotation=r?parseInt(r.value,10):0,idStudioState.idLeftCanvas=idLeftCanvas,idStudioState.idRightCanvas=idRightCanvas,idStudioState.activeSlot=activeSlot,idStudioState.idSlotGeometry=JSON.parse(JSON.stringify(idSlotGeometry)),idStudioState.bucketPairs=bucketPairs,idStudioState.activeBucketIdx=activeBucketIdx;const u=document.getElementById("control-id-orientation");u&&(idStudioState.idOrientation=u.value);const f=document.getElementById("check-crop-marks");f&&(idStudioState.checkCropMarks=f.checked),idStudioState.zoomSrc=zoomSrc,idStudioState.panSrc={...panSrc},idStudioState.zoomDst=zoomDst,idStudioState.panDst={...panDst}}}function clearStudioCanvases(){["canvas-src","canvas-dst","canvas-id-dst","canvas-hidden"].forEach(t=>{const n=document.getElementById(t);if(n){const i=n.getContext("2d");i&&i.clearRect(0,0,n.width,n.height),n.width=1,n.height=1,n.style.width="0px",n.style.height="0px"}}),["tl","tr","br","bl"].forEach(t=>{const n=document.getElementById("pt-"+t);n&&(n.style.display="none")});const e=document.getElementById("crop-polygon");e&&e.setAttribute("points","")}function cleanupModuleResources(e,t){if(studioSessionToken++,liveTransformFrame&&(cancelAnimationFrame(liveTransformFrame),liveTransformFrame=null),transformTimer&&(clearTimeout(transformTimer),transformTimer=null),t!=="DOC"&&t!=="ID"&&(stopOpenCvPolling(!0),hideOpenCvStatusBanner()),tempCurrentCroppedCanvas){let n=tempCurrentCroppedCanvas.getContext("2d");n&&n.clearRect(0,0,tempCurrentCroppedCanvas.width,tempCurrentCroppedCanvas.height),tempCurrentCroppedCanvas.width=1,tempCurrentCroppedCanvas.height=1,tempCurrentCroppedCanvas=null}e==="EDITOR"&&typeof HISTORY<"u"&&Array.isArray(HISTORY)&&HISTORY.length>10&&(HISTORY=HISTORY.slice(HISTORY.length-10),typeof updateURBtns=="function"&&updateURBtns())}function switchMode(e){if(currentMode===e)return;const t=currentMode;(t==="DOC"||t==="ID")&&(saveStudioState(t),dbLoaded&&saveStudioToDB(t)),cleanupModuleResources(t,e),currentMode=e;const n=document.getElementById("tab-doc"),i=document.getElementById("tab-id"),o=document.getElementById("tab-editor"),r=document.getElementById("enhancer-main-workspace"),a=document.getElementById("editor-main-workspace"),s=document.getElementById("docStudioToolSwitch");if(e==="DOC"){n&&(n.className="mode-tab active"),i&&(i.className="mode-tab"),o&&(o.className="mode-tab"),s&&(s.style.display="flex"),r&&(r.style.display=docStudioActiveSubTool==="img2pdf"||docStudioActiveSubTool==="pdfcompress"?"none":"grid",r.classList.remove("id-mode")),a&&(docStudioActiveSubTool==="img2pdf"||docStudioActiveSubTool==="pdfcompress"?(a.classList.add("doc-subtool-hosted"),a.style.display="flex"):(a.classList.remove("doc-subtool-hosted"),a.style.display="none")),document.getElementById("side-selector-container").style.display="none",document.getElementById("export-doc-section").style.display="block",document.getElementById("export-id-section").style.display="none",document.getElementById("btn-save-bucket").style.display="none",document.getElementById("btn-optimize-all").style.display="block",document.getElementById("id-bucket-container").style.display="none",document.getElementById("screen2-title").innerText="Live Filter Output Render",document.getElementById("group-id-orientation").style.display="none",document.getElementById("badge-src-dim").innerText="A4 / Source View",document.getElementById("badge-dst-dim").innerText="Scanned Output View";const l=document.getElementById("container-dst"),d=document.getElementById("container-id-dst");d&&(d.style.display="none"),l&&(l.style.display="inline-block"),docStudioState.activeIndex!==void 0&&docStudioState.activeIndex!==-1&&(activeIndex=docStudioState.activeIndex),corners=docStudioState.corners&&isValidCornerQuad(docStudioState.corners)?JSON.parse(JSON.stringify(docStudioState.corners)):null,tempCurrentCroppedCanvas=docStudioState.tempCurrentCroppedCanvas,filterMode=docStudioState.filterMode,shadowRemovalActive=docStudioState.shadowRemovalActive,zoomSrc=docStudioState.zoomSrc,panSrc={...docStudioState.panSrc},zoomDst=docStudioState.zoomDst,panDst={...docStudioState.panDst},updateContainerTransform("src"),updateContainerTransform("dst");const u=document.getElementById("slider-contrast"),f=document.getElementById("slider-brightness"),p=document.getElementById("slider-saturation"),m=document.getElementById("slider-sharpness"),w=document.getElementById("control-rotation");u&&(u.value=docStudioState.contrast),f&&(f.value=docStudioState.brightness),p&&(p.value=docStudioState.saturation),m&&(m.value=docStudioState.sharpness),w&&(w.value=docStudioState.rotation);const c=document.getElementById("btn-shadow-removal");c&&(c.innerText=`Shadow: ${shadowRemovalActive?"ON":"OFF"}`,c.classList.toggle("active",shadowRemovalActive)),setFilterMode(filterMode),updateSlidersLive(),clearStudioCanvases(),rebuildGalleryStrip(),updateButtonStates();const g=document.getElementById("canvas-src"),b=document.getElementById("container-src"),S=document.getElementById("src-empty-msg"),E=document.getElementById("canvas-dst"),x=document.getElementById("doc-dst-empty-msg");if(imageArray.length>0&&activeIndex!==-1&&imageArray[activeIndex])g&&(g.style.display="block"),b&&(b.style.display="inline-block"),S&&(S.style.display="none"),E&&(E.style.display="block"),x&&(x.style.display="none"),setActiveImage(activeIndex);else{if(activeIndex=-1,g&&(g.style.display="none"),b&&(b.style.display="none"),S){S.style.display="flex";const D=document.getElementById("src-empty-title"),C=document.getElementById("src-empty-desc");D&&(D.innerText="No Document Loaded"),C&&(C.innerText="Click 'Click or Drop Files' in the sidebar to upload.")}if(E){E.style.display="none";let D=E.getContext("2d");D&&D.clearRect(0,0,E.width,E.height),E.width=1,E.height=1}x&&(x.style.display="flex"),document.getElementById("badge-src-dim").innerText="A4 / Source View",document.getElementById("badge-dst-dim").innerText="Scanned Output View",document.getElementById("screen2-title").innerText="Live Filter Output Render"}docStudioActiveSubTool==="scanner"?ensureOpenCvForActiveStudio():hideOpenCvStatusBanner(),dbLoaded&&saveStudioToDB("DOC")}else if(e==="ID"){n&&(n.className="mode-tab"),i&&(i.className="mode-tab active"),o&&(o.className="mode-tab"),s&&(s.style.display="none"),r&&(r.style.display="grid",r.classList.add("id-mode")),a&&(a.classList.remove("doc-subtool-hosted"),a.style.display="none"),document.getElementById("side-selector-container").style.display="grid",document.getElementById("export-doc-section").style.display="none",document.getElementById("export-id-section").style.display="block",document.getElementById("btn-save-bucket").style.display="block",document.getElementById("btn-optimize-all").style.display="none",document.getElementById("id-bucket-container").style.display="flex",document.getElementById("screen2-title").innerText="ID Slots Preview",document.getElementById("group-id-orientation").style.display="block",document.getElementById("badge-src-dim").innerText="Source Card View",document.getElementById("badge-dst-dim").innerText="ISO CR80 Slot Preview";const l=document.getElementById("container-dst"),d=document.getElementById("container-id-dst");l&&(l.style.display="none"),d&&(d.style.display="inline-block"),idStudioState.activeIndex!==void 0&&idStudioState.activeIndex!==-1&&(activeIndex=idStudioState.activeIndex),corners=idStudioState.corners&&isValidCornerQuad(idStudioState.corners)?JSON.parse(JSON.stringify(idStudioState.corners)):null,tempCurrentCroppedCanvas=idStudioState.tempCurrentCroppedCanvas,filterMode=idStudioState.filterMode,shadowRemovalActive=idStudioState.shadowRemovalActive,idLeftCanvas=idStudioState.idLeftCanvas,idRightCanvas=idStudioState.idRightCanvas,activeSlot=idStudioState.activeSlot,idSlotGeometry=JSON.parse(JSON.stringify(idStudioState.idSlotGeometry)),bucketPairs=idStudioState.bucketPairs,activeBucketIdx=idStudioState.activeBucketIdx,zoomSrc=idStudioState.zoomSrc,panSrc={...idStudioState.panSrc},zoomDst=idStudioState.zoomDst,panDst={...idStudioState.panDst},updateContainerTransform("src"),updateContainerTransform("dst");const u=document.getElementById("slider-contrast"),f=document.getElementById("slider-brightness"),p=document.getElementById("slider-saturation"),m=document.getElementById("slider-sharpness"),w=document.getElementById("control-rotation");u&&(u.value=idStudioState.contrast),f&&(f.value=idStudioState.brightness),p&&(p.value=idStudioState.saturation),m&&(m.value=idStudioState.sharpness),w&&(w.value=idStudioState.rotation);const c=document.getElementById("control-id-orientation");c&&(c.value=idStudioState.idOrientation||"H");const g=document.getElementById("check-crop-marks");g&&(g.checked=idStudioState.checkCropMarks!==!1);const b=document.getElementById("btn-shadow-removal");b&&(b.innerText=`Shadow: ${shadowRemovalActive?"ON":"OFF"}`,b.classList.toggle("active",shadowRemovalActive)),setFilterMode(filterMode),updateSlidersLive(),clearStudioCanvases(),rebuildGalleryStrip(),rebuildBucketDOM(),updateButtonStates();const S=document.getElementById("canvas-src"),E=document.getElementById("container-src"),x=document.getElementById("src-empty-msg");if(activeSlot||(idLeftCanvas?idRightCanvas?activeSlot="left":activeSlot="right":activeSlot="left"),imageArray.length>0&&activeIndex!==-1&&imageArray[activeIndex])S&&(S.style.display="block"),E&&(E.style.display="inline-block"),x&&(x.style.display="none"),setActiveImage(activeIndex);else{if(activeIndex=-1,S&&(S.style.display="none"),E&&(E.style.display="none"),x){x.style.display="flex";const D=document.getElementById("src-empty-title"),C=document.getElementById("src-empty-desc");D&&(D.innerText="No Card Loaded"),C&&(C.innerText="Click 'Click or Drop Files' to load an ID card image.")}drawIDPreviewComposite()}ensureOpenCvForActiveStudio(),dbLoaded&&saveStudioToDB("ID")}else if(e==="EDITOR"&&(n&&(n.className="mode-tab"),i&&(i.className="mode-tab"),o&&(o.className="mode-tab active"),s&&(s.style.display="none"),r&&(r.style.display="none"),a&&(a.classList.remove("doc-subtool-hosted"),a.style.display="flex"),typeof window.switchTool=="function"&&(typeof window.TOOL>"u"||window.TOOL==="img2pdf"||window.TOOL==="pdfcompress")))try{typeof TOOL<"u"&&(TOOL==="img2pdf"||TOOL==="pdfcompress")&&window.switchTool("compress",null)}catch{}}window.switchDocStudioTool=function(e,t,n=!1){const i=e==="img2pdf"||e==="pdfcompress"?e:"scanner";docStudioActiveSubTool=i,window._docStudioActiveSubTool=i;const o=document.getElementById("docStudioToolSwitch");o&&(o.style.display=currentMode==="DOC"?"flex":"none",o.querySelectorAll(".doc-tool-tab").forEach(s=>{s.classList.toggle("active",s.getAttribute("data-doc-tool")===i||s===t)}));const r=document.getElementById("enhancer-main-workspace"),a=document.getElementById("editor-main-workspace");if(currentMode!=="DOC"){if(i==="scanner")return;switchMode("DOC")}if(i==="scanner"?(r&&(r.style.display="grid",r.classList.remove("id-mode")),a&&(a.classList.remove("doc-subtool-hosted"),a.style.display="none"),ensureOpenCvForActiveStudio()):(stopOpenCvPolling(!0),hideOpenCvStatusBanner(),r&&(r.style.display="none"),a&&(a.classList.add("doc-subtool-hosted"),a.style.display="flex"),typeof window.switchTool=="function"&&window.switchTool(i,null,!0)),!n&&!window._monuSyncingRoute&&window.MonuRouter&&typeof window.MonuRouter.syncToolRoute=="function"){const s=i==="img2pdf"?"/image-to-pdf":i==="pdfcompress"?"/pdf-compress":"/document-enhance";window.MonuRouter.syncToolRoute(s)}};function getOrGenerateCroppedCanvas(){if(tempCurrentCroppedCanvas)return tempCurrentCroppedCanvas;if(activeIndex===-1&&imageArray.length>0&&setActiveImage(0),activeIndex!==-1&&imageArray[activeIndex]){try{processImageTransform()}catch(t){console.warn("processImageTransform catch in getOrGenerateCroppedCanvas:",t)}if(tempCurrentCroppedCanvas)return tempCurrentCroppedCanvas;let e=imageArray[activeIndex];if(e&&e.element)return tempCurrentCroppedCanvas=renderRotatedOriginalToCanvas(e),tempCurrentCroppedCanvas}return null}function assignCroppedToSide(e){activeIndex===-1&&imageArray.length>0&&setActiveImage(0);let t=getOrGenerateCroppedCanvas();if(!t&&imageArray.length>0&&(setActiveImage(activeIndex>=0?activeIndex:0),t=getOrGenerateCroppedCanvas()),!t){alert("Please upload or select an image first!");return}let n=document.createElement("canvas");n.width=t.width,n.height=t.height,n.getContext("2d").drawImage(t,0,0);let i=document.getElementById(e==="left"?"btn-assign-left":"btn-assign-right");e==="left"?(idLeftCanvas=n,idRightCanvas?activeSlot="left":activeSlot="right",i&&(i.style.borderColor="#1fd1f9",setTimeout(()=>{i.style.borderColor=""},600))):(idRightCanvas=n,idLeftCanvas?activeSlot="right":activeSlot="left",i&&(i.style.borderColor="#b621fe",setTimeout(()=>{i.style.borderColor=""},600)));let o=document.getElementById("screen2-title");o&&(o.innerText="ID Slots Preview"),drawIDPreviewComposite(),saveStudioToDB("ID")}document.getElementById("file-input").addEventListener("change",async function(e){if(e.target.files.length===0)return;let t=Array.from(e.target.files),n=0,i=imageArray.length;for(let o of t)o.type==="application/pdf"?(await processPdfFile(o),n++):(await new Promise(r=>{let a=new FileReader;a.onload=function(s){let l=new Image;l.onload=function(){imageArray.push({id:Date.now()+Math.random(),name:o.name,element:l,rotation:0,corners:null,processedCanvas:null,contrast:1,brightness:0,saturation:1,sharpness:0,shadowRemoval:!1,filterMode:"GRAYSCALE"}),r()},l.src=s.target.result},a.readAsDataURL(o)}),n++),n===t.length&&(rebuildGalleryStrip(),activeIndex===-1&&imageArray.length>0&&setActiveImage(0),updateButtonStates(),saveStudioToDB(currentMode))});async function processPdfFile(e){if((typeof window.pdfjsLib>"u"||!window.pdfjsLib)&&window.SmartVleLibs&&typeof window.SmartVleLibs.loadPdfJs=="function")try{await window.SmartVleLibs.loadPdfJs()}catch(t){return alert(t&&t.message?t.message:"PDF reader engine failed to load from CDN. Please check your connection and try again."),!1}return typeof pdfjsLib>"u"||!pdfjsLib?(alert("PDF reader engine (PDF.js) is unavailable. Please check your network and retry."),!1):new Promise(t=>{let n=new FileReader;n.onload=async function(i){try{let o=new Uint8Array(i.target.result),r=0,s=await pdfjsLib.getDocument({data:o,onPassword:(l,d)=>{if(r++,r>3){l(new Error("Password attempts exceeded"));return}let u=null;try{const f=d===1?`\u{1F512} "${e.name}" is password protected.
-Please enter the PDF Password:`:`\u274C Incorrect password for "${e.name}".
-Please enter the correct password:`;u=window.prompt(f)}catch(f){console.warn("window.prompt unavailable:",f)}l(u!==null&&u!==""?u:new Error("Password entry cancelled"))}}).promise;for(let l=1;l<=s.numPages;l++){let d=await s.getPage(l),u=d.getViewport({scale:2}),f=document.createElement("canvas");f.width=u.width,f.height=u.height,await d.render({canvasContext:f.getContext("2d"),viewport:u}).promise;let p=new Image;await new Promise(m=>{p.onload=()=>{imageArray.push({id:Date.now()+Math.random(),name:`${e.name}_p${l}`,element:p,rotation:0,corners:null,processedCanvas:null,contrast:1,brightness:0,saturation:1,sharpness:0,shadowRemoval:!1,filterMode:"GRAYSCALE"}),m()},p.src=f.toDataURL("image/jpeg",.95)})}}catch(o){console.error("PDF Processing Error:",o)}t()},n.readAsArrayBuffer(e)})}function rebuildGalleryStrip(){let e=document.getElementById("gallery-strip");if(!e)return;e.innerHTML="";let t=document.getElementById("gallery-count");if(t&&(t.innerText=`${imageArray.length} IMG`),imageArray.length===0){let n=document.createElement("div");n.style.cssText="color: var(--text-muted); font-size: 13px; text-align: center; padding: 20px 8px;",n.innerText="No files loaded.",e.appendChild(n);return}imageArray.forEach((n,i)=>{let o=document.createElement("div");o.className=`thumb-box ${i===activeIndex?"active":""}`,o.onclick=()=>setActiveImage(i);let r=document.createElement("img");r.src=n.element.src;let a=document.createElement("button");a.className="thumb-delete",a.innerHTML="&times;",a.onclick=s=>{s.stopPropagation(),deleteImage(i)},o.appendChild(a),o.appendChild(r),e.appendChild(o)})}function deleteImage(e){if(imageArray.splice(e,1),imageArray.length===0){activeIndex=-1,tempCurrentCroppedCanvas=null;let t=document.getElementById("canvas-src"),n=document.getElementById("canvas-dst"),i=document.getElementById("canvas-id-dst"),o=document.getElementById("canvas-hidden");if(t){let l=t.getContext("2d");l&&l.clearRect(0,0,t.width,t.height),t.width=1,t.height=1,t.style.width="0px",t.style.height="0px",t.style.display="none"}let r=document.getElementById("container-src");r&&(r.style.display="none");let a=document.getElementById("src-empty-msg");if(a&&(a.style.display="flex"),currentMode==="DOC"){if(n){let f=n.getContext("2d");f&&f.clearRect(0,0,n.width,n.height),n.width=1,n.height=1,n.style.width="0px",n.style.height="0px",n.style.display="none"}let l=document.getElementById("doc-dst-empty-msg");l&&(l.style.display="flex");let d=document.getElementById("badge-src-dim");d&&(d.innerText="A4 / Source View");let u=document.getElementById("badge-dst-dim");u&&(u.innerText="Scanned Output View")}else currentMode==="ID"&&drawIDPreviewComposite();if(o){let l=o.getContext("2d");l&&l.clearRect(0,0,o.width,o.height),o.width=1,o.height=1}["tl","tr","br","bl"].forEach(l=>{let d=document.getElementById("pt-"+l);d&&(d.style.display="none")});let s=document.getElementById("crop-polygon");s&&s.setAttribute("points","")}else activeIndex>=imageArray.length&&(activeIndex=imageArray.length-1),setActiveImage(activeIndex);rebuildGalleryStrip(),updateButtonStates(),saveStudioToDB(currentMode)}function updateButtonStates(){let e=imageArray.length===0;["btn-optimize-all","btn-effect-threshold","btn-effect-grayscale","btn-effect-color","btn-effect-enhance","btn-shadow-removal","btn-save-img","btn-save-pdf","btn-save-bucket","btn-print-doc","btn-doc-send-to"].forEach(t=>{let n=document.getElementById(t);n&&(n.disabled=e)})}function renderRotatedOriginalToCanvas(e){let t=document.createElement("canvas"),n=t.getContext("2d"),i=e.element;return e.rotation===90||e.rotation===270?(t.width=i.height,t.height=i.width):(t.width=i.width,t.height=i.height),n.fillStyle="#ffffff",n.fillRect(0,0,t.width,t.height),n.translate(t.width/2,t.height/2),n.rotate(e.rotation*Math.PI/180),n.drawImage(i,-i.width/2,-i.height/2),t}function saveCurrentActiveImageState(){if(activeIndex!==-1&&imageArray[activeIndex]){let e=imageArray[activeIndex],t=document.getElementById("slider-contrast"),n=document.getElementById("slider-brightness"),i=document.getElementById("slider-saturation"),o=document.getElementById("slider-sharpness");t&&(e.contrast=parseFloat(t.value)),n&&(e.brightness=parseInt(n.value,10)),i&&(e.saturation=parseFloat(i.value)),o&&(e.sharpness=parseFloat(o.value)),e.shadowRemoval=shadowRemovalActive,e.filterMode=filterMode;let r=document.getElementById("control-rotation");r&&(e.rotation=parseInt(r.value,10));let a=document.getElementById("canvas-src");if(a&&corners&&isValidCornerQuad(corners)){let s=parseFloat(a.style.width)||a.width,l=parseFloat(a.style.height)||a.height;s>10&&l>10&&(e.corners={tl:{x:corners.tl.x/s,y:corners.tl.y/l},tr:{x:corners.tr.x/s,y:corners.tr.y/l},br:{x:corners.br.x/s,y:corners.br.y/l},bl:{x:corners.bl.x/s,y:corners.bl.y/l}},e.cornersDisplayDim={w:s,h:l})}}}function setActiveImage(e){if(e<0||e>=imageArray.length)return;activeIndex!==e&&activeIndex>=0&&activeIndex<imageArray.length&&saveCurrentActiveImageState(),activeIndex=e;let t=imageArray[activeIndex];rebuildGalleryStrip();let n=renderRotatedOriginalToCanvas(t),i=document.getElementById("canvas-hidden");i.width=n.width,i.height=n.height,i.getContext("2d").drawImage(n,0,0);let o=document.getElementById("canvas-src");o&&(o.style.display="block");let r=document.getElementById("container-src");r&&(r.style.display="inline-block");let a=document.getElementById("src-empty-msg");a&&(a.style.display="none");let s=document.getElementById("viewport-src"),l=s&&s.clientWidth>100?s.clientWidth:500,d=s&&s.clientHeight>100?s.clientHeight:500,u=Math.max(200,l-32),f=Math.max(200,d-32),p=Math.min(1,u/n.width,f/n.height),m=Math.max(150,Math.round(n.width*p)),w=Math.max(150,Math.round(n.height*p)),c=.7,g=Math.max(m,Math.round(n.width*c)),b=Math.max(w,Math.round(n.height*c));g=Math.min(n.width,g),b=Math.min(n.height,b),o.width=g,o.height=b,o.style.width=m+"px",o.style.height=w+"px";let S=o.getContext("2d");if(S.imageSmoothingEnabled=!0,S.imageSmoothingQuality="high",S.drawImage(n,0,0,g,b),currentMode==="ID"){activeSlot?idLeftCanvas&&!idRightCanvas&&activeSlot==="left"&&(activeSlot="right"):idLeftCanvas?idRightCanvas?activeSlot="left":activeSlot="right":activeSlot="left";let I=document.getElementById("screen2-title");I&&(I.innerText="ID Slots Preview"),drawIDPreviewComposite()}else{let I=document.getElementById("canvas-dst");if(I){I.style.display="block",I.width=g,I.height=b,I.style.width=m+"px",I.style.height=w+"px";let y=I.getContext("2d");y.imageSmoothingEnabled=!0,y.imageSmoothingQuality="high",t&&t.processedCanvas&&y.drawImage(t.processedCanvas,0,0,g,b)}let B=document.getElementById("doc-dst-empty-msg");B&&(B.style.display="none")}zoomSrc=1,panSrc={x:0,y:0},updateContainerTransform("src"),zoomDst=1,panDst={x:0,y:0},updateContainerTransform("dst");let E=document.getElementById("badge-src-dim");E&&(E.innerText=`Original: ${n.width}x${n.height} | Preview: ${g}x${b}`);let x=document.getElementById("badge-dst-dim");x&&(x.innerText=currentMode==="ID"?"ISO CR80 Slot Preview":"Output Preview (High-Res)"),document.getElementById("control-rotation").value=t.rotation!==void 0?t.rotation:0,document.getElementById("slider-contrast").value=t.contrast!==void 0?t.contrast:1,document.getElementById("slider-brightness").value=t.brightness!==void 0?t.brightness:0,document.getElementById("slider-saturation").value=t.saturation!==void 0?t.saturation:1;let D=document.getElementById("slider-sharpness");D&&(D.value=t.sharpness!==void 0?t.sharpness:0),shadowRemovalActive=!!t.shadowRemoval;let C=document.getElementById("btn-shadow-removal");C&&(C.innerText=`Shadow: ${shadowRemovalActive?"ON":"OFF"}`,C.classList.toggle("active",shadowRemovalActive)),setFilterMode(t.filterMode||"GRAYSCALE"),updateSlidersLive();let L=!1;if(t.corners&&t.corners.tl&&t.corners.tr&&t.corners.br&&t.corners.bl){let I=!0;["tl","tr","br","bl"].forEach(y=>{t.corners[y]&&(t.corners[y].x>1||t.corners[y].y>1)&&(I=!1)});let B;if(I)B={tl:{x:t.corners.tl.x*m,y:t.corners.tl.y*w},tr:{x:t.corners.tr.x*m,y:t.corners.tr.y*w},br:{x:t.corners.br.x*m,y:t.corners.br.y*w},bl:{x:t.corners.bl.x*m,y:t.corners.bl.y*w}};else if(B=JSON.parse(JSON.stringify(t.corners)),t.cornersDisplayDim&&(t.cornersDisplayDim.w!==m||t.cornersDisplayDim.h!==w)){let y=m/t.cornersDisplayDim.w,h=w/t.cornersDisplayDim.h;["tl","tr","br","bl"].forEach(v=>{B[v].x=Math.round(B[v].x*y),B[v].y=Math.round(B[v].y*h)})}isValidCornerQuad(B)&&(corners=B,clampCornersToCanvas(m,w),L=!0)}L||initPointersStandard(m,w),updatePointerDOM(),scheduleLiveTransform(100)}function initPointersStandard(e,t){let n=typeof e=="number"&&e>10?e:400,i=typeof t=="number"&&t>10?t:400;corners={tl:{x:0,y:0},tr:{x:n,y:0},br:{x:n,y:i},bl:{x:0,y:i}}}function clampCornersToCanvas(e,t){let n=["tl","tr","br","bl"];if(!corners||n.some(o=>!corners[o]||!isFinite(corners[o].x)||!isFinite(corners[o].y))||!isValidCornerQuad(corners)){initPointersStandard(e,t);return}n.forEach(o=>{corners[o].x=Math.max(0,Math.min(corners[o].x,e)),corners[o].y=Math.max(0,Math.min(corners[o].y,t))})}function updatePointerDOM(){let e=document.getElementById("canvas-src");if(!e)return;let t=parseFloat(e.style.width)||e.width,n=parseFloat(e.style.height)||e.height;t&&n&&clampCornersToCanvas(t,n),(!corners||!isValidCornerQuad(corners))&&initPointersStandard(t||400,n||400),["tl","tr","br","bl"].forEach(o=>{let r=document.getElementById("pt-"+o);r&&corners[o]&&(r.style.left=corners[o].x+"px",r.style.top=corners[o].y+"px",r.style.display="block")});let i=document.getElementById("crop-polygon");i&&corners&&corners.tl&&corners.tr&&corners.br&&corners.bl&&i.setAttribute("points",`${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`),imageArray[activeIndex]&&t>0&&n>0&&corners&&isValidCornerQuad(corners)&&(imageArray[activeIndex].corners={tl:{x:corners.tl.x/t,y:corners.tl.y/n},tr:{x:corners.tr.x/t,y:corners.tr.y/n},br:{x:corners.br.x/t,y:corners.br.y/n},bl:{x:corners.bl.x/t,y:corners.bl.y/n}},imageArray[activeIndex].cornersDisplayDim={w:t,h:n})}let dragStartCorner={x:0,y:0},dragStartMouse={x:0,y:0};(function(){["pt-tl","pt-tr","pt-br","pt-bl"].forEach(i=>{let o=document.getElementById(i);if(!o)return;const r=a=>{a.preventDefault(),a.stopPropagation(),activeHandle=i.replace("pt-",""),o.classList.add("active");let s=a.touches?a.touches[0].clientX:a.clientX,l=a.touches?a.touches[0].clientY:a.clientY;dragStartMouse={x:s,y:l},dragStartCorner={x:corners[activeHandle].x,y:corners[activeHandle].y}};o.addEventListener("mousedown",r),o.addEventListener("touchstart",r,{passive:!1})});const t=i=>{if(!activeHandle)return;let o=document.getElementById("canvas-src");if(!o)return;let r=i.touches?i.touches[0].clientX:i.clientX,a=i.touches?i.touches[0].clientY:i.clientY,s=typeof zoomSrc=="number"&&zoomSrc>0?zoomSrc:1,l=(r-dragStartMouse.x)/s,d=(a-dragStartMouse.y)/s,u=parseFloat(o.style.width)||o.width,f=parseFloat(o.style.height)||o.height,p=Math.max(0,Math.min(dragStartCorner.x+l,u)),m=Math.max(0,Math.min(dragStartCorner.y+d,f));corners[activeHandle]={x:p,y:m},updatePointerDOM(),scheduleLiveTransform(40)},n=()=>{if(activeHandle){let i=document.getElementById("pt-"+activeHandle);i&&i.classList.remove("active"),activeHandle=null,activeIndex!==-1&&scheduleLiveTransform(30),scheduleStudioDBSave()}};window.addEventListener("mousemove",t),window.addEventListener("touchmove",t,{passive:!1}),window.addEventListener("mouseup",n),window.addEventListener("touchend",n)})();function rotateActiveImage(){activeIndex!==-1&&(imageArray[activeIndex].rotation=parseInt(document.getElementById("control-rotation").value,10),imageArray[activeIndex].corners=null,setActiveImage(activeIndex),scheduleStudioDBSave())}function updateSlidersLive(){document.getElementById("val-contrast").innerText=document.getElementById("slider-contrast").value,document.getElementById("val-brightness").innerText=document.getElementById("slider-brightness").value,document.getElementById("val-saturation").innerText=document.getElementById("slider-saturation").value;let e=document.getElementById("slider-sharpness");if(e&&(document.getElementById("val-sharpness").innerText=e.value),activeIndex!==-1&&imageArray[activeIndex]){let t=imageArray[activeIndex];t.contrast=parseFloat(document.getElementById("slider-contrast").value),t.brightness=parseInt(document.getElementById("slider-brightness").value,10),t.saturation=parseFloat(document.getElementById("slider-saturation").value),e&&(t.sharpness=parseFloat(e.value))}activeIndex!==-1&&scheduleLiveTransform(50),scheduleStudioDBSave()}function setFilterMode(e){filterMode=e;let t=document.getElementById("btn-effect-threshold");t&&t.classList.toggle("active",e==="THRESHOLD");let n=document.getElementById("btn-effect-grayscale");n&&n.classList.toggle("active",e==="GRAYSCALE");let i=document.getElementById("btn-effect-color");i&&i.classList.toggle("active",e==="COLOR");let o=document.getElementById("btn-effect-enhance");o&&o.classList.toggle("active",e==="ENHANCE"),activeIndex!==-1&&imageArray[activeIndex]&&(imageArray[activeIndex].filterMode=e),activeIndex!==-1&&scheduleLiveTransform(20),scheduleStudioDBSave()}function toggleShadowRemoval(){shadowRemovalActive=!shadowRemovalActive;let e=document.getElementById("btn-shadow-removal");e&&(e.innerText=`Shadow: ${shadowRemovalActive?"ON":"OFF"}`,e.classList.toggle("active",shadowRemovalActive)),activeIndex!==-1&&imageArray[activeIndex]&&(imageArray[activeIndex].shadowRemoval=shadowRemovalActive),activeIndex!==-1&&scheduleLiveTransform(20),scheduleStudioDBSave()}function processImageTransform(){if(activeIndex===-1)return;if(!isOpenCvAvailable()){whenOpenCvReady(processImageTransform);return}let e=cv.imread("canvas-hidden"),t=document.getElementById("canvas-src"),n=parseFloat(t.style.width)||t.width,i=parseFloat(t.style.height)||t.height,o=e.cols/n,r=e.rows/i,a=cv.matFromArray(4,1,cv.CV_32FC2,[corners.tl.x*o,corners.tl.y*r,corners.tr.x*o,corners.tr.y*r,corners.br.x*o,corners.br.y*r,corners.bl.x*o,corners.bl.y*r]),s=Math.sqrt(Math.pow((corners.tr.x-corners.tl.x)*o,2)+Math.pow((corners.tr.y-corners.tl.y)*r,2)),l=Math.sqrt(Math.pow((corners.br.x-corners.bl.x)*o,2)+Math.pow((corners.br.y-corners.bl.y)*r,2)),d=Math.sqrt(Math.pow((corners.bl.x-corners.tl.x)*o,2)+Math.pow((corners.bl.y-corners.tl.y)*r,2)),u=Math.sqrt(Math.pow((corners.br.x-corners.tr.x)*o,2)+Math.pow((corners.br.y-corners.tr.y)*r,2)),f=Math.max(s,l),p=Math.max(d,u);f<100&&(f=600),p<100&&(p=400);let m=cv.matFromArray(4,1,cv.CV_32FC2,[0,0,f,0,f,p,0,p]),w=cv.getPerspectiveTransform(a,m),c=new cv.Mat,g=new cv.Mat;try{cv.warpPerspective(e,c,w,new cv.Size(f,p),cv.INTER_LINEAR,cv.BORDER_CONSTANT,new cv.Scalar(255,255,255,255));let b=parseFloat(document.getElementById("slider-contrast").value),S=parseInt(document.getElementById("slider-brightness").value,10),E=parseFloat(document.getElementById("slider-saturation").value),x=parseFloat(document.getElementById("slider-sharpness")?document.getElementById("slider-sharpness").value:0);if(filterMode==="COLOR"||filterMode==="ENHANCE"){let y=new cv.Mat;if(filterMode==="ENHANCE"){let h=new cv.Mat;cv.cvtColor(c,h,cv.COLOR_RGBA2RGB),cv.cvtColor(h,h,cv.COLOR_RGB2YCrCb);let v=new cv.MatVector;cv.split(h,v);let k=v.get(0);cv.equalizeHist(k,k),cv.merge(v,h),cv.cvtColor(h,y,cv.COLOR_YCrCb2RGB),cv.cvtColor(y,y,cv.COLOR_RGB2RGBA),h.delete(),v.delete(),k.delete()}else c.copyTo(y);if(E!==1){let h=new cv.Mat;cv.cvtColor(y,h,cv.COLOR_RGBA2RGB),cv.cvtColor(h,h,cv.COLOR_RGB2HSV);let v=new cv.MatVector;cv.split(h,v);let k=v.get(1);k.convertTo(k,-1,E,0),cv.merge(v,h);let R=new cv.Mat;cv.cvtColor(h,R,cv.COLOR_HSV2RGB),cv.cvtColor(R,y,cv.COLOR_RGB2RGBA),h.delete(),v.delete(),k.delete(),R.delete()}y.convertTo(g,-1,b,S),y.delete()}else{let y=new cv.Mat;cv.cvtColor(c,y,cv.COLOR_RGBA2GRAY);let h=new cv.Mat;if(shadowRemovalActive){let v=new cv.Mat,R=Math.min(1,640/Math.max(1,y.cols,y.rows));if(R<.99){let P=Math.max(32,Math.round(y.cols*R)),A=Math.max(32,Math.round(y.rows*R)),F=new cv.Mat,T=new cv.Mat,O=Math.max(15,Math.round(51*R)|1),_=cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(O,O));cv.resize(y,F,new cv.Size(P,A),0,0,cv.INTER_AREA),cv.morphologyEx(F,T,cv.MORPH_DILATE,_),cv.GaussianBlur(T,T,new cv.Size(O,O),0,0),cv.resize(T,v,y.size(),0,0,cv.INTER_LINEAR),F.delete(),T.delete(),_.delete()}else{let P=cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(51,51));cv.morphologyEx(y,v,cv.MORPH_DILATE,P),cv.GaussianBlur(v,v,new cv.Size(51,51),0,0),P.delete()}let M=new cv.Mat;cv.divide(y,v,M,255,-1),M.convertTo(h,-1,b,S),v.delete(),M.delete()}else y.convertTo(h,-1,b,S);if(filterMode==="THRESHOLD"){let v=new cv.Mat;cv.threshold(h,v,175,255,cv.THRESH_BINARY),cv.cvtColor(v,g,cv.COLOR_GRAY2RGBA),v.delete()}else cv.cvtColor(h,g,cv.COLOR_GRAY2RGBA);y.delete(),h.delete()}if(x>0){let y=new cv.Mat;cv.GaussianBlur(g,y,new cv.Size(0,0),3),cv.addWeighted(g,1+x,y,-x,0,g),y.delete()}let D=document.getElementById("canvas-dst");tempCurrentCroppedCanvas=document.createElement("canvas"),tempCurrentCroppedCanvas.width=g.cols,tempCurrentCroppedCanvas.height=g.rows;let C=tempCurrentCroppedCanvas.getContext("2d");if(C.imageSmoothingEnabled=!0,C.imageSmoothingQuality="high",cv.imshow(tempCurrentCroppedCanvas,g),currentMode==="DOC"){if(D){D.style.display="block",D.width=g.cols,D.height=g.rows;let h=document.getElementById("viewport-dst"),v=h&&h.clientWidth>100?h.clientWidth:500,k=h&&h.clientHeight>100?h.clientHeight:500,R=Math.min(1,(v-32)/g.cols,(k-32)/g.rows),M=Math.max(150,Math.round(g.cols*R)),P=Math.max(150,Math.round(g.rows*R));D.style.width=M+"px",D.style.height=P+"px";let A=D.getContext("2d");A.imageSmoothingEnabled=!0,A.imageSmoothingQuality="high",cv.imshow("canvas-dst",g)}let y=document.getElementById("doc-dst-empty-msg");y&&(y.style.display="none"),imageArray[activeIndex]&&(imageArray[activeIndex].processedCanvas=tempCurrentCroppedCanvas)}else{let y=document.getElementById("screen2-title");y&&(y.innerText="ID Slots Preview"),drawIDPreviewComposite()}const L=document.getElementById("btn-save-img");L&&(L.disabled=!1);const I=document.getElementById("btn-print-doc");I&&(I.disabled=!1);const B=document.getElementById("btn-doc-send-to");B&&(B.disabled=!1)}finally{e.delete(),a.delete(),m.delete(),w.delete(),c.delete(),g.delete()}}function drawIDPreviewComposite(){if(currentMode!=="ID")return;let e=document.getElementById("canvas-id-dst");if(!e)return;let t=document.getElementById("control-id-orientation")?document.getElementById("control-id-orientation").value:"H",n=800,i;t==="V"?i=Math.round(n*(85.6/53.98)):i=Math.round(n*(53.98/85.6));const o=24,r=16,a=o+i+r+o+i+16;idSlotGeometry.slot1={y:o,h:i,w:n},idSlotGeometry.slot2={y:o+i+r+o,h:i,w:n},e.width=n,e.height=a;let s=document.getElementById("viewport-dst"),l=s&&s.clientWidth>50?s.clientWidth:500,d=s&&s.clientHeight>50?s.clientHeight:500,u=Math.max(100,l-20),f=Math.max(100,d-20),p=Math.min(u/e.width,f/e.height),m=Math.max(120,Math.round(e.width*p)),w=Math.max(120,Math.round(e.height*p));e.style.width=m+"px",e.style.height=w+"px",zoomDst=1,panDst={x:0,y:0},updateContainerTransform("dst");let c=e.getContext("2d");c.imageSmoothingEnabled=!0,c.imageSmoothingQuality="high",c.fillStyle="#ffffff",c.fillRect(0,0,e.width,e.height);let g=activeSlot||(idLeftCanvas?idRightCanvas?"left":"right":"left"),b=document.getElementById("btn-assign-left"),S=document.getElementById("btn-assign-right");b&&S&&(g==="left"?(b.style.boxShadow="0 0 0 2px #0284c7, 0 4px 12px rgba(2, 132, 199, 0.4)",S.style.boxShadow=""):(S.style.boxShadow="0 0 0 2px #b621fe, 0 4px 12px rgba(182, 33, 254, 0.4)",b.style.boxShadow=""));let E=tempCurrentCroppedCanvas||null,x=g==="left"&&E!==null,D=x?E:idLeftCanvas,C=g==="right"&&E!==null,L=C?E:idRightCanvas;const I=o,B=g==="left";c.fillStyle=B?"#0284c7":"#0f172a",c.font=B?"bold 13px Inter, sans-serif":"600 13px Inter, sans-serif",c.textAlign="left";let y="Slot 1 (Front)";x?y+=" \u2022 LIVE PREVIEW":idLeftCanvas&&(y+=" \u2022 ASSIGNED \u2713"),c.fillText(y,8,I-8),D?(c.drawImage(D,0,I,n,i),x?(c.strokeStyle="#0284c7",c.lineWidth=4,c.strokeRect(0,I,n,i),c.fillStyle="#0284c7",c.beginPath(),c.roundRect?c.roundRect(n-116,I+8,108,22,6):c.rect(n-116,I+8,108,22),c.fill(),c.fillStyle="#ffffff",c.font="bold 10px Inter, sans-serif",c.textAlign="center",c.fillText("\u25CF LIVE PREVIEW",n-62,I+23),c.textAlign="left"):idLeftCanvas&&(c.strokeStyle=B?"#0284c7":"#10b981",c.lineWidth=3,c.strokeRect(0,I,n,i),c.fillStyle="#10b981",c.beginPath(),c.arc(n-16,I+16,9,0,Math.PI*2),c.fill(),c.fillStyle="#ffffff",c.font="bold 11px Inter, sans-serif",c.textAlign="center",c.fillText("\u2713",n-16,I+20),c.textAlign="left")):(c.fillStyle="#f8fafc",c.fillRect(0,I,n,i),c.strokeStyle=B?"#0284c7":"#cbd5e1",c.lineWidth=B?3:2,c.strokeRect(0,I,n,i),c.textAlign="center",c.fillStyle="#475569",c.font="bold 13px Inter, sans-serif",c.fillText("Slot 1 (Front) \u2014 Empty",n/2,I+i/2-6),c.fillStyle="#94a3b8",c.font="12px Inter, sans-serif",c.fillText("Select image & click 'Send to Slot 1'",n/2,I+i/2+12),c.textAlign="left");const h=I+i+r+o,v=g==="right";c.fillStyle=v?"#b621fe":"#0f172a",c.font=v?"bold 13px Inter, sans-serif":"600 13px Inter, sans-serif",c.textAlign="left";let k="Slot 2 (Back)";C?k+=" \u2022 LIVE PREVIEW":idRightCanvas&&(k+=" \u2022 ASSIGNED \u2713"),c.fillText(k,8,h-8),L?(c.drawImage(L,0,h,n,i),C?(c.strokeStyle="#b621fe",c.lineWidth=4,c.strokeRect(0,h,n,i),c.fillStyle="#b621fe",c.beginPath(),c.roundRect?c.roundRect(n-116,h+8,108,22,6):c.rect(n-116,h+8,108,22),c.fill(),c.fillStyle="#ffffff",c.font="bold 10px Inter, sans-serif",c.textAlign="center",c.fillText("\u25CF LIVE PREVIEW",n-62,h+23),c.textAlign="left"):idRightCanvas&&(c.strokeStyle=v?"#b621fe":"#10b981",c.lineWidth=3,c.strokeRect(0,h,n,i),c.fillStyle="#10b981",c.beginPath(),c.arc(n-16,h+16,9,0,Math.PI*2),c.fill(),c.fillStyle="#ffffff",c.font="bold 11px Inter, sans-serif",c.textAlign="center",c.fillText("\u2713",n-16,h+20),c.textAlign="left")):(c.fillStyle="#f8fafc",c.fillRect(0,h,n,i),c.strokeStyle=v?"#b621fe":"#cbd5e1",c.lineWidth=v?3:2,c.strokeRect(0,h,n,i),c.textAlign="center",c.fillStyle="#475569",c.font="bold 13px Inter, sans-serif",c.fillText("Slot 2 (Back) \u2014 Empty",n/2,h+i/2-6),c.fillStyle="#94a3b8",c.font="12px Inter, sans-serif",c.fillText("Select image & click 'Send to Slot 2'",n/2,h+i/2+12),c.textAlign="left")}function saveCurrentPairToBucket(){if(!idLeftCanvas&&!idRightCanvas){alert("Load content into slots first before saving!");return}let e=null;idLeftCanvas&&(e=document.createElement("canvas"),e.width=idLeftCanvas.width,e.height=idLeftCanvas.height,e.getContext("2d").drawImage(idLeftCanvas,0,0));let t=null;idRightCanvas&&(t=document.createElement("canvas"),t.width=idRightCanvas.width,t.height=idRightCanvas.height,t.getContext("2d").drawImage(idRightCanvas,0,0)),bucketPairs.push({id:Date.now()+Math.random(),left:e,right:t}),activeBucketIdx=bucketPairs.length-1,rebuildBucketDOM(),saveStudioToDB("ID")}function rebuildBucketDOM(){let e=document.getElementById("bucket-item-row");e.innerHTML="";let t=document.getElementById("bucket-count");if(t&&(t.innerText=`${bucketPairs.length} Sets`),bucketPairs.length===0){e.innerHTML='<span style="color: var(--text-muted); font-size: 13px;">No layout bundles saved yet.</span>',activeBucketIdx=-1;return}bucketPairs.forEach((n,i)=>{let o=document.createElement("div");o.className=`bucket-pair-card ${i===activeBucketIdx?"selected":""}`,o.onclick=()=>loadBucketPairToWorkspace(i);let r=document.createElement("button");r.className="bucket-pair-delete",r.innerHTML="&times;",r.onclick=d=>{d.stopPropagation(),bucketPairs.splice(i,1),activeBucketIdx>=bucketPairs.length&&(activeBucketIdx=bucketPairs.length-1),activeBucketIdx!==-1?loadBucketPairToWorkspace(activeBucketIdx):(idLeftCanvas=null,idRightCanvas=null,tempCurrentCroppedCanvas=null,drawIDPreviewComposite()),rebuildBucketDOM(),saveStudioToDB("ID")};let a=document.createElement("div");if(a.className="bucket-mini-slot",n.left){let d=document.createElement("img");d.src=n.left.toDataURL("image/jpeg",.4),a.appendChild(d)}else a.innerText="Empty";let s=document.createElement("div");if(s.className="bucket-mini-slot",n.right){let d=document.createElement("img");d.src=n.right.toDataURL("image/jpeg",.4),s.appendChild(d)}else s.innerText="Empty";let l=document.createElement("div");l.className="bucket-label",l.innerText=`Set #${i+1}`,o.appendChild(r),o.appendChild(a),o.appendChild(s),o.appendChild(l),e.appendChild(o)})}function loadBucketPairToWorkspace(e){if(e<0||e>=bucketPairs.length)return;activeBucketIdx=e;let t=bucketPairs[e];t.left?(idLeftCanvas=document.createElement("canvas"),idLeftCanvas.width=t.left.width,idLeftCanvas.height=t.left.height,idLeftCanvas.getContext("2d").drawImage(t.left,0,0)):idLeftCanvas=null,t.right?(idRightCanvas=document.createElement("canvas"),idRightCanvas.width=t.right.width,idRightCanvas.height=t.right.height,idRightCanvas.getContext("2d").drawImage(t.right,0,0)):idRightCanvas=null,document.getElementById("screen2-title").innerText="ID Composite Studio View Slots",rebuildBucketDOM(),drawIDPreviewComposite()}function printScannedDocument(){if(!getOrGenerateCroppedCanvas()){alert("Please load or select an image first!");return}openDocPrintPreview()}function openDocPrintPreview(){let e=getOrGenerateCroppedCanvas();if(!e)return;let t=document.getElementById("doc-print-modal"),n=document.getElementById("doc-print-img");n.src=e.toDataURL("image/jpeg",1),docPrintState={x:0,y:0,scale:1,dragging:!1,startX:0,startY:0,baseX:0,baseY:0},document.getElementById("doc-print-scale").value=100,document.documentElement.classList.add("print-modal-open"),document.body.classList.add("print-modal-open"),t.classList.add("active"),t.setAttribute("aria-hidden","false");const i=t.querySelector(".doc-print-stage");i&&(i.scrollTop=0),initDocPrintDrag(),updateDocPrintPreview()}function updateDocPrintPreview(){let e=document.getElementById("doc-print-img");e&&(docPrintState.scale=parseInt(document.getElementById("doc-print-scale").value,10)/100,e.style.width=docPrintState.scale*100+"%",e.style.left=docPrintState.x+"px",e.style.top=docPrintState.y+"px")}function closeDocPrintPreview(){let e=document.getElementById("doc-print-modal");e&&(e.classList.remove("active"),e.setAttribute("aria-hidden","true"));const t=document.getElementById("passport-print-modal");(!t||!t.classList.contains("active"))&&(document.documentElement.classList.remove("print-modal-open"),document.body.classList.remove("print-modal-open"))}async function confirmDocPrintPreview(){let e=document.getElementById("print-area"),t=document.getElementById("doc-print-img");if(!e||!t)return;e.innerHTML="";let n=document.createElement("div");n.className="print-doc-stage";let i=document.createElement("img");i.src=t.src,i.className="print-doc-draggable",i.style.width=docPrintState.scale*210+"mm",i.style.left=docPrintState.x*.264583+"mm",i.style.top=docPrintState.y*.264583+"mm",n.appendChild(i),e.appendChild(n),closeDocPrintPreview(),i.decode&&await i.decode().catch(()=>{}),await new Promise(o=>{requestAnimationFrame(()=>{requestAnimationFrame(()=>{setTimeout(o,150)})})}),window.print()}async function printIDCards(e){if(e&&!idLeftCanvas&&!idRightCanvas){alert("No card assigned inside slots!");return}if(!e&&(!idLeftCanvas||!idRightCanvas)){alert("Both left and right slots must be assigned for side-by-side printing!");return}let t=document.getElementById("print-area");t||(t=document.createElement("div"),t.id="print-area",document.body.appendChild(t)),t.innerHTML="";let n=document.getElementById("control-id-orientation")?document.getElementById("control-id-orientation").value:"H",i=document.getElementById("check-crop-marks")?document.getElementById("check-crop-marks").checked:!0,o=n==="V"?"print-card vertical":"print-card";i&&(o+=" print-card-trimmed");let r=[];if(e){let a=idLeftCanvas||idRightCanvas,s=document.createElement("img");s.className=o,s.src=a.toDataURL("image/png"),r.push(s);let l=document.createElement("div");l.className="print-center"+(n==="V"?" vertical":""),l.appendChild(s),t.appendChild(l)}else{let a=document.createElement("img");a.className=o,a.src=idLeftCanvas.toDataURL("image/png"),r.push(a);let s=document.createElement("img");s.className=o,s.src=idRightCanvas.toDataURL("image/png"),r.push(s);let l=document.createElement("div");l.className="print-container"+(n==="V"?" vertical":""),l.appendChild(a),l.appendChild(s),t.appendChild(l)}await Promise.all(r.map(a=>a.decode?a.decode().catch(()=>new Promise(s=>{if(a.complete)return s();a.onload=s,a.onerror=s})):new Promise(s=>{if(a.complete)return s();a.onload=s,a.onerror=s}))),await new Promise(a=>{requestAnimationFrame(()=>{requestAnimationFrame(()=>{setTimeout(a,150)})})}),window.print()}function processAllImages(){if(imageArray.length===0)return;saveCurrentActiveImageState();let e=document.getElementById("slider-contrast"),t=document.getElementById("slider-brightness"),n=document.getElementById("slider-saturation"),i=document.getElementById("slider-sharpness"),o=document.getElementById("control-rotation"),r=e?parseFloat(e.value):1,a=t?parseInt(t.value,10):0,s=n?parseFloat(n.value):1,l=i?parseFloat(i.value):0,d=shadowRemovalActive,u=filterMode||"GRAYSCALE",f=o?parseInt(o.value,10):0;imageArray.forEach(g=>{g.contrast=r,g.brightness=a,g.saturation=s,g.sharpness=l,g.shadowRemoval=d,g.filterMode=u,g.rotation=f});let p=activeIndex!==-1?activeIndex:0,m=document.getElementById("btn-optimize-all"),w=m?m.innerText:"Batch Optimize All Pages";if(!isOpenCvAvailable()){if(typeof window<"u"&&window._cvLoadError){showOpenCvStatusBanner("error"),alert('Document scanning engine (OpenCV) failed to load. Click "Retry Engine" and try again.');return}m&&(m.disabled=!0,m.innerText="Waiting for Engine..."),whenOpenCvReady(()=>{m&&(m.disabled=!1,m.innerText=w),processAllImages()},{onError:()=>{m&&(m.disabled=!1,m.innerText=w)}});return}m&&(m.disabled=!0);let c=g=>{if(g>=imageArray.length){setActiveImage(p),m&&(m.disabled=!1,m.innerText=w),alert(`\u2705 Batch optimization completed! Applied settings to all ${imageArray.length} page(s).`);return}m&&(m.innerText=`Processing (${g+1}/${imageArray.length})...`),setActiveImage(g),setTimeout(()=>{processImageTransform(),setTimeout(()=>{c(g+1)},80)},80)};c(0)}function initDocPrintDrag(){let e=document.getElementById("doc-print-img");if(!e||e.dataset.dragReady==="1")return;e.dataset.dragReady="1";const t=o=>{o.preventDefault();let r=o.touches?o.touches[0]:o;docPrintState.dragging=!0,docPrintState.startX=r.clientX,docPrintState.startY=r.clientY,docPrintState.baseX=docPrintState.x,docPrintState.baseY=docPrintState.y},n=o=>{if(!docPrintState.dragging)return;let r=o.touches?o.touches[0]:o;docPrintState.x=docPrintState.baseX+(r.clientX-docPrintState.startX),docPrintState.y=docPrintState.baseY+(r.clientY-docPrintState.startY),updateDocPrintPreview()},i=()=>{docPrintState.dragging=!1};e.addEventListener("mousedown",t),e.addEventListener("touchstart",t,{passive:!1}),window.addEventListener("mousemove",n),window.addEventListener("touchmove",n,{passive:!1}),window.addEventListener("mouseup",i),window.addEventListener("touchend",i),document.addEventListener("keydown",o=>{if(o.key==="Escape"){const r=document.getElementById("doc-print-modal");r&&r.classList.contains("active")&&closeDocPrintPreview()}})}window.addEventListener("load",initDocPrintDrag);let pendingDownloadDataUrl=null,pendingDownloadBlob=null,pendingDownloadDefaultExt="jpg";function onDownloadExtChange(e){pendingDownloadDefaultExt=(e||"jpg").replace(/^\./,"").toLowerCase()}function triggerDownloadWithFilenameModal(e,t,n="jpg",i="",o="",r=null){if(!e&&!r)return;pendingDownloadDataUrl=e||"",pendingDownloadBlob=r||null,pendingDownloadDefaultExt=n.replace(/^\./,"").toLowerCase();let a=document.getElementById("dl-filename-modal"),s=document.getElementById("dlModalFilenameInput"),l=document.getElementById("dlModalExtSelect"),d=document.getElementById("dlModalDim"),u=document.getElementById("dlModalEstSize");if(l){let f=Array.from(l.options).find(p=>p.value===pendingDownloadDefaultExt||pendingDownloadDefaultExt==="jpeg"&&p.value==="jpg");f?(l.value=f.value,pendingDownloadDefaultExt=f.value):(l.value="jpg",pendingDownloadDefaultExt="jpg")}if(s&&(s.value=t?t.replace(/\.[a-zA-Z0-9]+$/,""):`Image_Export_${Date.now()}`),d&&(d.textContent=i?`Dimensions: ${i}`:""),u&&(u.textContent=o?`Size: ${o}`:""),a)a.style.display="flex",a.setAttribute("aria-hidden","false"),setTimeout(()=>{s&&(s.focus(),s.select())},50);else{let f=document.createElement("a");if(f.download=`${t}.${pendingDownloadDefaultExt}`,pendingDownloadBlob){const p=URL.createObjectURL(pendingDownloadBlob);f.href=p,f.click(),setTimeout(()=>URL.revokeObjectURL(p),5e3)}else f.href=e,f.click()}}function closeDownloadFilenameModal(){let e=document.getElementById("dl-filename-modal");e&&(e.style.display="none",e.setAttribute("aria-hidden","true")),pendingDownloadDataUrl=null,pendingDownloadBlob=null}async function confirmDownloadFilenameModal(){if(!pendingDownloadDataUrl&&!pendingDownloadBlob){closeDownloadFilenameModal();return}let e=document.getElementById("dlModalFilenameInput"),t=document.getElementById("dlModalExtSelect");t&&(pendingDownloadDefaultExt=(t.value||"jpg").toLowerCase());let n=e?e.value.trim():"";n||(n=`Scan_Export_${Date.now()}`);let i=n.replace(/[/\\?%*:|"<>]/g,"_").trim();i=i.replace(/\.[a-zA-Z0-9]+$/,"");let o=`${i}.${pendingDownloadDefaultExt}`;if(pendingDownloadBlob){const d=URL.createObjectURL(pendingDownloadBlob),u=document.createElement("a");u.download=o,u.href=d,document.body.appendChild(u),u.click(),document.body.removeChild(u),setTimeout(()=>URL.revokeObjectURL(d),1e4),closeDownloadFilenameModal();return}const r=pendingDownloadDataUrl,a=pendingDownloadDefaultExt;let s="jpg";if(r.startsWith("data:image/png")?s="png":r.startsWith("data:image/webp")&&(s="webp"),s===a||s==="jpeg"&&a==="jpg"||s==="jpg"&&a==="jpeg"){let d=document.createElement("a");d.download=o,d.href=r,document.body.appendChild(d),d.click(),document.body.removeChild(d),closeDownloadFilenameModal();return}if(a==="pdf"){const d=new Image;d.onload=async()=>{try{(!window.jspdf||!window.jspdf.jsPDF)&&window.SmartVleLibs&&typeof window.SmartVleLibs.loadJsPDF=="function"&&await window.SmartVleLibs.loadJsPDF();const{jsPDF:u}=window.jspdf||{};if(u){const f=document.createElement("canvas");f.width=d.width,f.height=d.height;const p=f.getContext("2d");p.fillStyle="#ffffff",p.fillRect(0,0,f.width,f.height),p.drawImage(d,0,0,d.width,d.height);const m=f.toDataURL("image/jpeg",.96);f.width=1,f.height=1;const w=d.width>d.height?"landscape":"portrait",c=new u({orientation:w,unit:"px",format:[d.width,d.height]});c.addImage(m,"JPEG",0,0,d.width,d.height),c.save(o)}else{let f=document.createElement("a");f.download=o,f.href=r,f.click()}}catch{let f=document.createElement("a");f.download=o,f.href=r,f.click()}closeDownloadFilenameModal()},d.onerror=()=>{let u=document.createElement("a");u.download=o,u.href=r,u.click(),closeDownloadFilenameModal()},d.src=r;return}const l=new Image;l.onload=()=>{try{const d=document.createElement("canvas");d.width=l.width,d.height=l.height;const u=d.getContext("2d");(a==="jpg"||a==="jpeg"||a==="bmp")&&(u.fillStyle="#ffffff",u.fillRect(0,0,d.width,d.height)),u.drawImage(l,0,0);let f="image/jpeg",p=.95;a==="png"?(f="image/png",p=void 0):a==="webp"?(f="image/webp",p=.95):a==="bmp"?(f="image/bmp",p=void 0):a==="gif"?(f="image/gif",p=void 0):a==="avif"?(f="image/avif",p=.95):a==="tiff"&&(f="image/tiff",p=void 0);const m=d.toDataURL(f,p);let w=document.createElement("a");w.download=o,w.href=m,w.click()}catch{let u=document.createElement("a");u.download=o,u.href=r,u.click()}closeDownloadFilenameModal()},l.onerror=()=>{let d=document.createElement("a");d.download=o,d.href=r,d.click(),closeDownloadFilenameModal()},l.src=r}function saveAsImage(){let e=getOrGenerateCroppedCanvas();if(!e){alert("Please load or select an image first!");return}let t=e.toDataURL("image/jpeg",.95),n=`Smart_VLE_Scan_${activeIndex+1}`,o=`~${((t.split(",")[1]||"").length*3/4/1024).toFixed(1)} KB`,r=`${e.width} \xD7 ${e.height} px`;triggerDownloadWithFilenameModal(t,n,"jpg",r,o)}function ensurePdfImageElementReady(e,t,n=15e3){if(!e)return Promise.reject(new Error(`Page ${t} source image element is missing.`));const i=o=>{const r=o.naturalWidth||o.width||0,a=o.naturalHeight||o.height||0;return r>0&&a>0};return e.complete===!0?i(e)?Promise.resolve(e):Promise.reject(new Error(`Page ${t} image failed to load or has invalid dimensions.`)):new Promise((o,r)=>{let a=!1;const s=setTimeout(()=>{a||(a=!0,l(),r(new Error(`Timed out waiting for Page ${t} image to finish loading.`)))},n),l=()=>{clearTimeout(s),typeof e.removeEventListener=="function"&&(e.removeEventListener("load",d),e.removeEventListener("error",u))},d=()=>{a||(a=!0,l(),i(e)?o(e):r(new Error(`Page ${t} image loaded with invalid dimensions.`)))},u=()=>{a||(a=!0,l(),r(new Error(`Page ${t} image failed to load.`)))};typeof e.addEventListener=="function"?(e.addEventListener("load",d,{once:!0}),e.addEventListener("error",u,{once:!0})):(clearTimeout(s),r(new Error(`Page ${t} image is not yet loaded.`)))})}async function renderPdfPageSource(e,t){if(e&&e.processedCanvas&&e.processedCanvas.width>0&&e.processedCanvas.height>0&&typeof e.processedCanvas.toDataURL=="function"){const f=e.processedCanvas.width,p=e.processedCanvas.height;return{width:f,height:p,orientation:f>p?"l":"p",imgData:e.processedCanvas.toDataURL("image/jpeg",.92)}}if(!e||!e.element)throw new Error(`Page ${t} has no renderable image source.`);const n=await ensurePdfImageElementReady(e.element,t),i=n.naturalWidth||n.width,o=n.naturalHeight||n.height;if(!i||!o)throw new Error(`Page ${t} image has invalid dimensions.`);const r=((Number(e.rotation)||0)%360+360)%360,a=document.createElement("canvas"),s=a.getContext("2d");if(!s)throw new Error(`Unable to create canvas context for Page ${t}.`);r===90||r===270?(a.width=o,a.height=i):(a.width=i,a.height=o),s.fillStyle="#ffffff",s.fillRect(0,0,a.width,a.height),s.save(),s.translate(a.width/2,a.height/2),s.rotate(r*Math.PI/180),s.drawImage(n,-i/2,-o/2,i,o),s.restore();const l=a.width,d=a.height,u=a.toDataURL("image/jpeg",.92);return a.width=1,a.height=1,{width:l,height:d,orientation:l>d?"l":"p",imgData:u}}let isSavingAllToPdf=!1;async function saveAllToPDF(){if(!Array.isArray(imageArray)||imageArray.length===0||isSavingAllToPdf)return;const e=typeof document<"u"?document.getElementById("btn-save-pdf"):null,t=e?e.innerText:"";if(isSavingAllToPdf=!0,e&&(e.disabled=!0,e.innerText="Preparing PDF..."),(typeof window>"u"||!window.jspdf||!window.jspdf.jsPDF)&&window.SmartVleLibs&&typeof window.SmartVleLibs.loadJsPDF=="function")try{await window.SmartVleLibs.loadJsPDF()}catch(o){isSavingAllToPdf=!1,e&&(e.disabled=imageArray.length===0,e.innerText=t||"Download PDF"),alert(o&&o.message?o.message:"PDF generator library (jsPDF) failed to load. Please retry.");return}if(typeof window>"u"||!window.jspdf||!window.jspdf.jsPDF){isSavingAllToPdf=!1,e&&(e.disabled=imageArray.length===0,e.innerText=t||"Download PDF"),alert("PDF generator library (jsPDF) is not loaded yet. Please try again.");return}const{jsPDF:n}=window.jspdf;let i=null;try{for(let o=0;o<imageArray.length;o++){const r=await renderPdfPageSource(imageArray[o],o+1);o===0?i=new n(r.orientation,"px",[r.width,r.height]):i.addPage([r.width,r.height],r.orientation),i.addImage(r.imgData,"JPEG",0,0,r.width,r.height)}if(i){const o=i.output("arraybuffer"),r=new Blob([o],{type:"application/pdf"}),a=URL.createObjectURL(r),s="Smart_VLE_Documents",l=r.size/1024,d=l>=1024?`${(l/1024).toFixed(2)} MB`:`${l.toFixed(0)} KB`,u=`${imageArray.length} Page${imageArray.length!==1?"s":""}`;typeof triggerDownloadWithFilenameModal=="function"?triggerDownloadWithFilenameModal(a,s,"pdf",u,d,r):i.save(`${s}.pdf`)}}catch(o){console.error("saveAllToPDF failed:",o),alert(o&&o.message?`Failed to export PDF: ${o.message}`:"Failed to export PDF. Please ensure all images are loaded and try again.")}finally{isSavingAllToPdf=!1,e&&(e.disabled=imageArray.length===0,e.innerText=t||"Download PDF")}}window.addEventListener("resize",()=>{typeof currentMode<"u"&&currentMode==="ID"&&drawIDPreviewComposite()}),window._resetDocMemoryState=function(){typeof docStudioState<"u"&&(docStudioState.activeIndex=-1,docStudioState.corners=null,docStudioState.tempCurrentCroppedCanvas=null),currentMode==="DOC"&&typeof clearActiveDocOrIdWork=="function"&&clearActiveDocOrIdWork("DOC")},window._resetIdMemoryState=function(){bucketPairs=[],activeBucketIdx=-1,idLeftCanvas=null,idRightCanvas=null,typeof idStudioState<"u"&&(idStudioState.activeIndex=-1,idStudioState.bucketPairs=[],idStudioState.activeBucketIdx=-1,idStudioState.idLeftCanvas=null,idStudioState.idRightCanvas=null),typeof rebuildBucketDOM=="function"&&rebuildBucketDOM(),currentMode==="ID"&&typeof clearActiveDocOrIdWork=="function"&&clearActiveDocOrIdWork("ID")},window._resetAllDocIdMemoryState=async function(){imageArray=[],activeIndex=-1,bucketPairs=[],activeBucketIdx=-1,idLeftCanvas=null,idRightCanvas=null,typeof docStudioState<"u"&&(docStudioState.activeIndex=-1,docStudioState.imageArray=[]),typeof idStudioState<"u"&&(idStudioState.activeIndex=-1,idStudioState.bucketPairs=[],idStudioState.idLeftCanvas=null,idStudioState.idRightCanvas=null),typeof rebuildGalleryStrip=="function"&&rebuildGalleryStrip(),typeof rebuildBucketDOM=="function"&&rebuildBucketDOM(),typeof clearStudioCanvases=="function"&&clearStudioCanvases(),typeof updateButtonStates=="function"&&updateButtonStates();const e=document.getElementById("src-empty-msg");e&&(e.style.display="flex");const t=document.getElementById("doc-dst-empty-msg");t&&(t.style.display="flex");const n=document.getElementById("canvas-src");n&&(n.style.display="none");const i=document.getElementById("canvas-dst");i&&(i.style.display="none");const o=document.getElementById("canvas-id-dst");o&&(o.style.display="none")},window.MonuStorageManager||(window.MonuStorageManager={async getStorageSummary(){let e=0,t=0,n=0;try{if(window.DocIDStudioDB){const i=await window.DocIDStudioDB.get("documentData","session");i&&Array.isArray(i.images)&&(e=i.images.length);const o=await window.DocIDStudioDB.get("idCardData","session");o&&Array.isArray(o.bucketPairs)&&(t=o.bucketPairs.length)}}catch(i){console.warn("DocIDStudioDB summary read error:",i)}try{if(window.ImagePDFEditorDB){const a=(await window.ImagePDFEditorDB.init()).transaction("editorProjects","readonly").objectStore("editorProjects").getAll();n=(await new Promise(l=>{a.onsuccess=()=>l(a.result||[]),a.onerror=()=>l([])})).filter(l=>!l||!l.data?!1:l.id==="editor_active_session"?!!(l.data.origBlob||l.data.currentBlob):l.id==="editor_img2pdf_session"?Array.isArray(l.data.items)&&l.data.items.length>0:l.id==="editor_pdfopt_session"?Array.isArray(l.data.pages)&&l.data.pages.length>0:l.id==="editor_pdfwm_session"?!!l.data.pdfBlob:l.id==="passport_active_session"?!!l.data.origBlob:!1).length}}catch(i){console.warn("ImagePDFEditorDB summary read error:",i)}return{docCount:e,idSetCount:t,editorProjectCount:n}},async getDetailedStorageSummary(){const e=await this.getStorageSummary();let t=[];try{for(let n=0;n<localStorage.length;n++){const i=localStorage.key(n);i&&/^(smartvle|monu|svt|passport|doc|idcard|editor)/i.test(i)&&t.push(i)}}catch{}return{docCount:e.docCount||0,idSetCount:e.idSetCount||0,editorProjectCount:e.editorProjectCount||0,prefCount:t.length}},async clearSelectedData(e){const t=e||{},n=[],i=[];if(t.docSession)try{if(window.DocIDStudioDB){const o=await window.DocIDStudioDB.init();await new Promise((r,a)=>{const s=o.transaction("documentData","readwrite");s.objectStore("documentData").clear(),s.oncomplete=r,s.onerror=l=>a(l.target.error)})}typeof docStudioState<"u"&&(docStudioState.activeIndex=-1,docStudioState.corners=null,docStudioState.tempCurrentCroppedCanvas=null),currentMode==="DOC"&&typeof clearActiveDocOrIdWork=="function"&&clearActiveDocOrIdWork("DOC"),n.push("Document Studio saved session")}catch{i.push("Document Studio storage")}if(t.idSets)try{if(window.DocIDStudioDB){const o=await window.DocIDStudioDB.init();await new Promise((r,a)=>{const s=o.transaction("idCardData","readwrite");s.objectStore("idCardData").clear(),s.oncomplete=r,s.onerror=l=>a(l.target.error)})}bucketPairs=[],activeBucketIdx=-1,idLeftCanvas=null,idRightCanvas=null,typeof idStudioState<"u"&&(idStudioState.activeIndex=-1,idStudioState.bucketPairs=[],idStudioState.activeBucketIdx=-1,idStudioState.idLeftCanvas=null,idStudioState.idRightCanvas=null),typeof rebuildBucketDOM=="function"&&rebuildBucketDOM(),currentMode==="ID"&&typeof clearActiveDocOrIdWork=="function"&&clearActiveDocOrIdWork("ID"),n.push("ID Card Studio saved sets & session")}catch{i.push("ID Card Studio storage")}if(t.editorProjects)try{if(typeof window.clearAllEditorSessions=="function"&&await window.clearAllEditorSessions(),typeof window.clearSavedPassportSession=="function"&&await window.clearSavedPassportSession(),window.ImagePDFEditorDB){const o=await window.ImagePDFEditorDB.init();await new Promise((r,a)=>{const s=o.transaction("editorProjects","readwrite");s.objectStore("editorProjects").clear(),s.oncomplete=r,s.onerror=l=>a(l.target.error)})}n.push("Image Editor & Passport Maker saved items")}catch{i.push("Image Editor storage")}if(t.preferences)try{const o=[];for(let a=0;a<localStorage.length;a++){const s=localStorage.key(a);s&&/^(smartvle|monu|svt|passport|doc|idcard|editor)/i.test(s)&&o.push(s)}o.forEach(a=>localStorage.removeItem(a));const r=[];for(let a=0;a<sessionStorage.length;a++){const s=sessionStorage.key(a);s&&/^(smartvle|monu|svt)/i.test(s)&&r.push(s)}r.forEach(a=>sessionStorage.removeItem(a)),n.push("Saved preferences")}catch{i.push("Website preferences")}return{success:i.length===0,cleared:n,failures:i}},async clearAllData(){const e=[];try{if(window.DocIDStudioDB&&window.DocIDStudioDB.db){try{window.DocIDStudioDB.db.close()}catch{}window.DocIDStudioDB.db=null}if(window.ImagePDFEditorDB&&window.ImagePDFEditorDB.db){try{window.ImagePDFEditorDB.db.close()}catch{}window.ImagePDFEditorDB.db=null}const t=await new Promise(i=>{const o=indexedDB.deleteDatabase("Monu_DocIDStudio_DB");o.onsuccess=()=>i(!0),o.onerror=()=>i(!1),o.onblocked=()=>i(!1)}),n=await new Promise(i=>{const o=indexedDB.deleteDatabase("Monu_ImagePDFEditor_DB");o.onsuccess=()=>i(!0),o.onerror=()=>i(!1),o.onblocked=()=>i(!1)});(!t||!n)&&e.push("IndexedDB cache deletion")}catch(t){e.push("IndexedDB error: "+t.message)}try{localStorage.clear(),sessionStorage.clear()}catch{e.push("LocalStorage/SessionStorage clear error")}try{if("caches"in window){const t=await caches.keys();await Promise.all(t.map(n=>caches.delete(n)))}}catch{e.push("Cache Storage clear error")}try{imageArray=[],activeIndex=-1,bucketPairs=[],activeBucketIdx=-1,idLeftCanvas=null,idRightCanvas=null,typeof docStudioState<"u"&&(docStudioState.activeIndex=-1,docStudioState.imageArray=[]),typeof idStudioState<"u"&&(idStudioState.activeIndex=-1,idStudioState.bucketPairs=[],idStudioState.idLeftCanvas=null,idStudioState.idRightCanvas=null),typeof rebuildGalleryStrip=="function"&&rebuildGalleryStrip(),typeof rebuildBucketDOM=="function"&&rebuildBucketDOM(),typeof clearStudioCanvases=="function"&&clearStudioCanvases(),typeof updateButtonStates=="function"&&updateButtonStates(),typeof window.clearAllEditorSessions=="function"?await window.clearAllEditorSessions():typeof deleteEditorImage=="function"&&deleteEditorImage(),typeof window.clearSavedPassportSession=="function"?await window.clearSavedPassportSession():typeof window.clearPassportWork=="function"&&window.clearPassportWork();const t=document.getElementById("src-empty-msg");t&&(t.style.display="flex");const n=document.getElementById("doc-dst-empty-msg");n&&(n.style.display="flex");const i=document.getElementById("canvas-src");i&&(i.style.display="none");const o=document.getElementById("canvas-dst");o&&(o.style.display="none");const r=document.getElementById("canvas-id-dst");r&&(r.style.display="none")}catch(t){console.warn("UI state reset note:",t)}return e.length===0?{success:!0,details:"All locally stored documents, ID card sets, editor projects, LocalStorage entries, and Service Worker caches have been deleted."}:{success:!1,details:"Could not completely clear: "+e.join(", ")}}});function getDocStudioTransferItems(e=!1){if(!imageArray||imageArray.length===0)return[];if(e){const n=activeIndex>=0&&activeIndex<imageArray.length?activeIndex:0,i=imageArray[n];let o=getOrGenerateCroppedCanvas();if(!o&&i&&(o=i.processedCanvas||renderRotatedOriginalToCanvas(i)),!o)return[];const r=i&&i.name?i.name.replace(/\.[^/.]+$/,""):`Doc_Scan_${n+1}`;return[{dataUrl:o.toDataURL("image/png"),name:`${r}_scan.png`}]}const t=[];for(let n=0;n<imageArray.length;n++){const i=imageArray[n];let o=null,r=!1;if(n===activeIndex&&(o=getOrGenerateCroppedCanvas()),!o&&i.processedCanvas&&(o=i.processedCanvas),!o&&i.element&&(o=renderRotatedOriginalToCanvas(i),r=!0),o){const a=i.name?i.name.replace(/\.[^/.]+$/,""):`Doc_Scan_Page_${n+1}`;t.push({dataUrl:o.toDataURL("image/png"),name:`${a}_p${n+1}.png`}),r&&(o.width=1,o.height=1)}}return t}function getIdCardStudioTransferItems(){const e=document.getElementById("control-id-orientation"),t=e?e.value:"H",n=document.getElementById("check-crop-marks"),i=n?n.checked:!0,o=t==="V"?638:1011,r=t==="V"?1011:638,a=44,s=44;if(idLeftCanvas&&idRightCanvas){const d=document.createElement("canvas");d.width=a*2+o*2+s,d.height=a*2+r;const u=d.getContext("2d");u.fillStyle="#ffffff",u.fillRect(0,0,d.width,d.height),u.imageSmoothingEnabled=!0,u.imageSmoothingQuality="high";const f=a,p=a+o+s,m=a;u.drawImage(idLeftCanvas,f,m,o,r),u.drawImage(idRightCanvas,p,m,o,r),i&&(u.strokeStyle="#1e293b",u.lineWidth=2,u.strokeRect(f,m,o,r),u.strokeRect(p,m,o,r));const w=d.toDataURL("image/png");return d.width=1,d.height=1,[{dataUrl:w,name:"ID_Card_Front_Back.png"}]}if(idLeftCanvas||idRightCanvas){const d=idLeftCanvas||idRightCanvas,u=document.createElement("canvas");u.width=a*2+o,u.height=a*2+r;const f=u.getContext("2d");f.fillStyle="#ffffff",f.fillRect(0,0,u.width,u.height),f.imageSmoothingEnabled=!0,f.imageSmoothingQuality="high",f.drawImage(d,a,a,o,r),i&&(f.strokeStyle="#1e293b",f.lineWidth=2,f.strokeRect(a,a,o,r));const p=u.toDataURL("image/png");return u.width=1,u.height=1,[{dataUrl:p,name:idLeftCanvas?"ID_Card_Front.png":"ID_Card_Back.png"}]}const l=getOrGenerateCroppedCanvas();return l?[{dataUrl:l.toDataURL("image/png"),name:"ID_Card_Scanned.png"}]:[]}async function sendStudioTo(e,t){typeof window.closeSendToMenu=="function"&&window.closeSendToMenu();const i=e==="id"?getIdCardStudioTransferItems():getDocStudioTransferItems(t==="editor"||t==="passport");if(!i||i.length===0){alert(e==="id"?"Please upload an ID card image or assign a Front/Back card slot first!":"Please upload or scan at least one document image first!");return}const o=e==="id"?"ID Card Studio":"Document Studio";if(t==="passport"){const d=i[0];if(!d||!d.dataUrl)return;if(!!document.getElementById("page-passport-maker")&&typeof window.loadPassportFromDataUrl=="function"){window.loadPassportFromDataUrl(d.dataUrl,o),typeof MonuRouter<"u"&&MonuRouter.navigateTo&&MonuRouter.navigateTo("/passport-photo-maker");return}try{window.ImagePDFEditorDB?(await window.ImagePDFEditorDB.saveEditorData("pending_passport_transfer",{dataUrl:d.dataUrl,name:d.name||"passport_photo.jpg",source:o,timestamp:Date.now()}),sessionStorage.setItem("monu_pending_passport_transfer","1")):(sessionStorage.setItem("monu_passport_transfer_data",JSON.stringify({dataUrl:d.dataUrl,source:o})),sessionStorage.setItem("monu_pending_passport_transfer","1"))}catch(f){console.warn("Passport transfer DB persist warning:",f)}typeof MonuRouter<"u"&&MonuRouter.navigateTo?MonuRouter.navigateTo("/passport-photo-maker"):window.location.href="/passport-photo-maker";return}const r=t==="img2pdf"?"img2pdf":t==="pdfcompress"?"pdfcompress":"compress",a=r==="img2pdf"||r==="pdfcompress",s=r==="img2pdf"?"/image-to-pdf":r==="pdfcompress"?"/pdf-compress":"/image-compress",l={source:o,targetTool:r,items:i,timestamp:Date.now()};if(a){if((!!document.getElementById("page-doc-studio")||!!document.getElementById("docStudioToolSwitch"))&&typeof window.receiveCrossStudioTransfer=="function"){typeof MonuRouter<"u"&&MonuRouter.navigateTo?MonuRouter.navigateTo(s):typeof switchMode=="function"&&switchMode("DOC"),typeof window.switchDocStudioTool=="function"&&window.switchDocStudioTool(r,null,!0),await window.receiveCrossStudioTransfer(l);return}}else if(!!document.getElementById("page-editor-studio")&&typeof window.receiveCrossStudioTransfer=="function"){typeof MonuRouter<"u"&&MonuRouter.navigateTo?MonuRouter.navigateTo("/image-compress"):typeof switchMode=="function"&&switchMode("EDITOR"),await window.receiveCrossStudioTransfer(l);return}try{window.ImagePDFEditorDB&&(await window.ImagePDFEditorDB.saveEditorData("pending_cross_studio_transfer",l),sessionStorage.setItem("monu_pending_transfer","1"))}catch(d){console.warn("Cross-studio transfer DB persist warning:",d)}typeof MonuRouter<"u"&&MonuRouter.navigateTo?MonuRouter.navigateTo(s):window.location.href=s}window.sendStudioTo=sendStudioTo,window.hasDocOrIdWork=function(e){const t=e||currentMode;return t==="DOC"?docStudioActiveSubTool==="img2pdf"||docStudioActiveSubTool==="pdfcompress"?typeof window.hasEditorToolWork=="function"?window.hasEditorToolWork(docStudioActiveSubTool):!1:Array.isArray(imageArray)&&imageArray.length>0:t==="ID"?Array.isArray(imageArray)&&imageArray.length>0||!!idLeftCanvas||!!idRightCanvas:!1},window.resetActiveDocOrIdTool=function(e){const t=e||currentMode;if(t==="DOC"&&(docStudioActiveSubTool==="img2pdf"||docStudioActiveSubTool==="pdfcompress")){typeof window.resetActiveEditorTool=="function"&&window.resetActiveEditorTool(docStudioActiveSubTool);return}const n=document.getElementById("slider-contrast");n&&(n.value=1.6);const i=document.getElementById("slider-brightness");i&&(i.value=-135);const o=document.getElementById("slider-saturation");o&&(o.value=1);const r=document.getElementById("slider-sharpness");r&&(r.value=0);const a=document.getElementById("control-rotation");a&&(a.value="0"),shadowRemovalActive=!1;const s=document.getElementById("btn-shadow-removal");if(s&&(s.innerText="Shadow: OFF",s.classList.remove("active")),filterMode="GRAYSCALE",setFilterMode("GRAYSCALE"),t==="ID"){const l=document.getElementById("control-id-orientation");l&&(l.value="H");const d=document.getElementById("check-crop-marks");d&&(d.checked=!0)}if(zoomSrc=1,panSrc={x:0,y:0},updateContainerTransform("src"),zoomDst=1,panDst={x:0,y:0},updateContainerTransform("dst"),activeIndex!==-1&&imageArray[activeIndex]){const l=imageArray[activeIndex];l.rotation=0,l.corners=null,l.cornersDisplayDim=null,l.processedCanvas=null,l.contrast=1.6,l.brightness=-135,l.saturation=1,l.sharpness=0,l.shadowRemoval=!1,l.filterMode="GRAYSCALE",setActiveImage(activeIndex)}else updateSlidersLive();saveStudioToDB(t==="ID"?"ID":"DOC")},window.clearActiveDocOrIdWork=function(e){const t=e||currentMode;if(t==="DOC"&&(docStudioActiveSubTool==="img2pdf"||docStudioActiveSubTool==="pdfcompress")){typeof window.clearActiveEditorWork=="function"&&window.clearActiveEditorWork(docStudioActiveSubTool);return}tempCurrentCroppedCanvas=null,imageArray=[],activeIndex=-1,corners=null,zoomSrc=1,panSrc={x:0,y:0},updateContainerTransform("src"),zoomDst=1,panDst={x:0,y:0},updateContainerTransform("dst"),t==="ID"?(idLeftCanvas=null,idRightCanvas=null,activeSlot="left",idStudioState.activeIndex=-1,idStudioState.idLeftCanvas=null,idStudioState.idRightCanvas=null,drawIDPreviewComposite()):(docStudioState.activeIndex=-1,docStudioState.corners=null,docStudioState.tempCurrentCroppedCanvas=null),typeof rebuildGalleryStrip=="function"&&rebuildGalleryStrip(),typeof clearStudioCanvases=="function"&&clearStudioCanvases(),typeof updateButtonStates=="function"&&updateButtonStates();const n=document.getElementById("canvas-src"),i=document.getElementById("container-src"),o=document.getElementById("src-empty-msg"),r=document.getElementById("canvas-dst"),a=document.getElementById("doc-dst-empty-msg");if(n&&(n.style.display="none"),i&&(i.style.display="none"),o){o.style.display="flex";const s=document.getElementById("src-empty-title"),l=document.getElementById("src-empty-desc");s&&(s.innerText=t==="ID"?"No Card Loaded":"No Document Loaded"),l&&(l.innerText=t==="ID"?"Click 'Click or Drop Files' to load an ID card image.":"Click 'Click or Drop Files' in the sidebar to upload.")}t==="DOC"&&(r&&(r.style.display="none"),a&&(a.style.display="flex")),saveStudioToDB(t==="ID"?"ID":"DOC")};
+ */
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+let imageArray = []; 
+let bucketPairs = []; 
+let activeBucketIdx = -1; 
+let activeIndex = -1; 
+let activeHandle = null; 
+let currentMode = 'DOC';
+let docStudioActiveSubTool = 'scanner';
+let cvReady = false; 
+let liveTransformFrame = null; 
+let transformTimer = null;
+let shadowRemovalActive = false;
+let docPrintState = { x: 0, y: 0, scale: 1, dragging: false, startX: 0, startY: 0, baseX: 0, baseY: 0 };
+let filterMode = 'GRAYSCALE'; 
+let idLeftCanvas = null; 
+let idRightCanvas = null; 
+let activeSlot = null; // 'left' (Slot 1 / Top) or 'right' (Slot 2 / Bottom) or null
+let idSlotGeometry = { slot1: null, slot2: null }; // Cached coordinates of slots on canvas-dst
+let tempCurrentCroppedCanvas = null;
+function isValidCornerQuad(c) {
+    if (!c || !c.tl || !c.tr || !c.br || !c.bl) return false;
+    let topW = Math.hypot((c.tr.x || 0) - (c.tl.x || 0), (c.tr.y || 0) - (c.tl.y || 0));
+    let botW = Math.hypot((c.br.x || 0) - (c.bl.x || 0), (c.br.y || 0) - (c.bl.y || 0));
+    let leftH = Math.hypot((c.bl.x || 0) - (c.tl.x || 0), (c.bl.y || 0) - (c.tl.y || 0));
+    let rightH = Math.hypot((c.br.x || 0) - (c.tr.x || 0), (c.br.y || 0) - (c.tr.y || 0));
+    return (topW > 10 || botW > 10) && (leftH > 10 || rightH > 10);
+}
+let corners = { tl: {x:0, y:0}, tr: {x:100, y:0}, br: {x:100, y:100}, bl: {x:0, y:100} };
+let zoomSrc = 1.0, panSrc = { x: 0, y: 0 };
+let zoomDst = 1.0, panDst = { x: 0, y: 0 };
+
+function updateContainerTransform(type) {
+    let container = document.getElementById(type === 'src' ? 'container-src' : (currentMode === 'ID' ? 'container-id-dst' : 'container-dst'));
+    let zoom = type === 'src' ? zoomSrc : zoomDst;
+    let pan = type === 'src' ? panSrc : panDst;
+    if (container) {
+        container.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
+        container.style.transformOrigin = 'center center';
+    }
+}
+
+function initViewportPanAndZoom() {
+    ['src', 'dst'].forEach(type => {
+        let vp = document.getElementById(`viewport-${type}`);
+        let container = document.getElementById(`container-${type}`);
+        if (!vp || !container) return;
+
+        let isPanning = false;
+        let startX = 0, startY = 0;
+        let basePanX = 0, basePanY = 0;
+
+        vp.addEventListener('wheel', function(e) {
+            e.preventDefault();
+            if (type === 'src' && imageArray.length === 0) return;
+            let factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+            if (type === 'src') {
+                zoomSrc = Math.max(0.2, Math.min(10.0, zoomSrc * factor));
+                updateContainerTransform('src');
+                let badge = document.getElementById('badge-src-dim');
+                if (badge) badge.innerText = `Zoom: ${Math.round(zoomSrc * 100)}%`;
+            } else {
+                zoomDst = Math.max(0.2, Math.min(10.0, zoomDst * factor));
+                updateContainerTransform('dst');
+                let badge = document.getElementById('badge-dst-dim');
+                if (badge) badge.innerText = `Zoom: ${Math.round(zoomDst * 100)}%`;
+            }
+        }, { passive: false });
+
+        vp.addEventListener('mousedown', function(e) {
+            if (e.target.classList.contains('corner-handle')) return;
+            if (type === 'src' && imageArray.length === 0) return;
+            isPanning = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            basePanX = (type === 'src' ? panSrc.x : panDst.x);
+            basePanY = (type === 'src' ? panSrc.y : panDst.y);
+            vp.classList.add('panning');
+            e.preventDefault();
+        });
+
+        window.addEventListener('mousemove', function(e) {
+            if (!isPanning) return;
+            let dx = e.clientX - startX;
+            let dy = e.clientY - startY;
+            if (type === 'src') {
+                panSrc.x = basePanX + dx;
+                panSrc.y = basePanY + dy;
+                updateContainerTransform('src');
+            } else {
+                panDst.x = basePanX + dx;
+                panDst.y = basePanY + dy;
+                updateContainerTransform('dst');
+            }
+        });
+
+        window.addEventListener('mouseup', function(e) {
+            if (isPanning) {
+                isPanning = false;
+                vp.classList.remove('panning');
+            }
+        });
+
+        vp.addEventListener('touchstart', function(e) {
+            if (e.target.classList.contains('corner-handle')) return;
+            if (e.touches.length === 1) {
+                isPanning = true;
+                startX = e.touches[0].clientX;
+                startY = e.touches[0].clientY;
+                basePanX = (type === 'src' ? panSrc.x : panDst.x);
+                basePanY = (type === 'src' ? panSrc.y : panDst.y);
+            }
+        }, { passive: true });
+
+        window.addEventListener('touchmove', function(e) {
+            if (!isPanning || e.touches.length !== 1) return;
+            let dx = e.touches[0].clientX - startX;
+            let dy = e.touches[0].clientY - startY;
+            if (type === 'src') {
+                panSrc.x = basePanX + dx;
+                panSrc.y = basePanY + dy;
+                updateContainerTransform('src');
+            } else {
+                panDst.x = basePanX + dx;
+                panDst.y = basePanY + dy;
+                updateContainerTransform('dst');
+            }
+        }, { passive: true });
+
+        window.addEventListener('touchend', function() {
+            isPanning = false;
+        });
+    });
+
+    // ID Card Studio: Click on canvas-id-dst to select/highlight a specific slot
+    let canvasIdDst = document.getElementById('canvas-id-dst');
+    if (canvasIdDst) {
+        canvasIdDst.addEventListener('click', function(e) {
+            if (currentMode !== 'ID') return;
+            let rect = canvasIdDst.getBoundingClientRect();
+            let scaleX = canvasIdDst.width / rect.width;
+            let scaleY = canvasIdDst.height / rect.height;
+            let clickX = (e.clientX - rect.left) * scaleX;
+            let clickY = (e.clientY - rect.top) * scaleY;
+
+            if (idSlotGeometry.slot1 && clickY >= idSlotGeometry.slot1.y && clickY <= idSlotGeometry.slot1.y + idSlotGeometry.slot1.h) {
+                activeSlot = 'left';
+                drawIDPreviewComposite();
+            } else if (idSlotGeometry.slot2 && clickY >= idSlotGeometry.slot2.y && clickY <= idSlotGeometry.slot2.y + idSlotGeometry.slot2.h) {
+                activeSlot = 'right';
+                drawIDPreviewComposite();
+            }
+        });
+    }
+}
+
+window.addEventListener('DOMContentLoaded', initViewportPanAndZoom);
+
+function whenOpenCvReady(callback) {
+    if (typeof cv !== 'undefined' && cv.Mat) { 
+        cvReady = true; 
+        callback(); 
+        return; 
+    }
+    setTimeout(() => whenOpenCvReady(callback), 120);
+}
+
+whenOpenCvReady(() => {
+    console.log("OpenCV.js initialized successfully.");
+});
+
+let studioSessionToken = 0;
+
+function scheduleLiveTransform(delay = 80) {
+    if (activeIndex === -1) return;
+    clearTimeout(transformTimer);
+    const token = studioSessionToken;
+    const mode = currentMode;
+    transformTimer = setTimeout(() => {
+        if (liveTransformFrame) return;
+        liveTransformFrame = requestAnimationFrame(() => { 
+            liveTransformFrame = null; 
+            if (token !== studioSessionToken || mode !== currentMode) return;
+            processImageTransform(); 
+        });
+    }, delay);
+}
+
+/**
+ * Shared Database for ID Card Studio & Document Studio
+ * Database A: Monu_DocIDStudio_DB
+ * Stores both document studio and ID card studio images, settings, and slots
+ * so users never have to repeatedly upload images when switching between them.
+ */
+window.DocIDStudioDB = {
+    dbName: 'Monu_DocIDStudio_DB',
+    version: 2,
+    db: null,
+    async init() {
+        if (this.db) return this.db;
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open(this.dbName, this.version);
+            req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains('projects')) {
+                    db.createObjectStore('projects', { keyPath: 'id' });
+                }
+                if (!db.objectStoreNames.contains('idCardData')) {
+                    db.createObjectStore('idCardData', { keyPath: 'id' });
+                }
+                if (!db.objectStoreNames.contains('documentData')) {
+                    db.createObjectStore('documentData', { keyPath: 'id' });
+                }
+                if (!db.objectStoreNames.contains('sharedImages')) {
+                    db.createObjectStore('sharedImages', { keyPath: 'id' });
+                }
+                if (!db.objectStoreNames.contains('settings')) {
+                    db.createObjectStore('settings', { keyPath: 'key' });
+                }
+            };
+            req.onsuccess = (e) => {
+                this.db = e.target.result;
+                resolve(this.db);
+            };
+            req.onerror = (e) => reject(e.target.error);
+        });
+    },
+    async put(storeName, value) {
+        try {
+            const db = await this.init();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(storeName, 'readwrite');
+                const store = tx.objectStore(storeName);
+                store.put(value);
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = (e) => reject(e.target.error);
+            });
+        } catch (err) {
+            console.warn(`DocIDStudioDB put error in ${storeName}:`, err);
+            return false;
+        }
+    },
+    async get(storeName, key) {
+        try {
+            const db = await this.init();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(storeName, 'readonly');
+                const store = tx.objectStore(storeName);
+                const req = store.get(key);
+                req.onsuccess = () => resolve(req.result ? req.result : null);
+                req.onerror = (e) => reject(e.target.error);
+            });
+        } catch (err) {
+            console.warn(`DocIDStudioDB get error in ${storeName}:`, err);
+            return null;
+        }
+    },
+    async delete(storeName, key) {
+        try {
+            const db = await this.init();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(storeName, 'readwrite');
+                const store = tx.objectStore(storeName);
+                store.delete(key);
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = (e) => reject(e.target.error);
+            });
+        } catch (err) {
+            console.warn(`DocIDStudioDB delete error in ${storeName}:`, err);
+            return false;
+        }
+    },
+    async getAll(storeName) {
+        try {
+            const db = await this.init();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(storeName, 'readonly');
+                const store = tx.objectStore(storeName);
+                const req = store.getAll();
+                req.onsuccess = () => resolve(req.result || []);
+                req.onerror = (e) => reject(e.target.error);
+            });
+        } catch (err) {
+            console.warn(`DocIDStudioDB getAll error in ${storeName}:`, err);
+            return [];
+        }
+    },
+    async saveState(key, data) {
+        return this.put('projects', { id: key, timestamp: Date.now(), data });
+    },
+    async getState(key) {
+        const res = await this.get('projects', key);
+        return res ? res.data : null;
+    }
+};
+
+function serializeImageItem(imgObj) {
+    if (!imgObj) return null;
+    let dataUrl = '';
+    if (imgObj.element && imgObj.element.src) {
+        dataUrl = imgObj.element.src;
+    }
+    return {
+        id: imgObj.id || (Date.now() + Math.random()),
+        name: imgObj.name || 'document_page',
+        dataUrl: dataUrl,
+        rotation: imgObj.rotation || 0,
+        corners: imgObj.corners ? JSON.parse(JSON.stringify(imgObj.corners)) : null,
+        contrast: imgObj.contrast !== undefined ? imgObj.contrast : 1.0,
+        brightness: imgObj.brightness !== undefined ? imgObj.brightness : 0,
+        saturation: imgObj.saturation !== undefined ? imgObj.saturation : 1.0,
+        sharpness: imgObj.sharpness !== undefined ? imgObj.sharpness : 0,
+        shadowRemoval: !!imgObj.shadowRemoval,
+        filterMode: imgObj.filterMode || 'GRAYSCALE'
+    };
+}
+
+function deserializeImageItem(item) {
+    return new Promise((resolve) => {
+        if (!item || !item.dataUrl) return resolve(null);
+        let img = new Image();
+        img.onload = () => {
+            resolve({
+                id: item.id || (Date.now() + Math.random()),
+                name: item.name || 'document_page',
+                element: img,
+                rotation: item.rotation || 0,
+                corners: item.corners ? JSON.parse(JSON.stringify(item.corners)) : null,
+                processedCanvas: null,
+                contrast: item.contrast !== undefined ? item.contrast : 1.0,
+                brightness: item.brightness !== undefined ? item.brightness : 0,
+                saturation: item.saturation !== undefined ? item.saturation : 1.0,
+                sharpness: item.sharpness !== undefined ? item.sharpness : 0,
+                shadowRemoval: !!item.shadowRemoval,
+                filterMode: item.filterMode || 'GRAYSCALE'
+            });
+        };
+        img.onerror = () => {
+            console.warn('Could not deserialize image from dataUrl:', item.name);
+            resolve(null);
+        };
+        img.src = item.dataUrl;
+    });
+}
+
+function createCanvasFromDataUrl(dataUrl) {
+    if (!dataUrl) return Promise.resolve(null);
+    return new Promise((resolve) => {
+        let img = new Image();
+        img.onload = () => {
+            let c = document.createElement('canvas');
+            c.width = img.naturalWidth || img.width;
+            c.height = img.naturalHeight || img.height;
+            let ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            resolve(c);
+        };
+        img.onerror = () => resolve(null);
+        img.src = dataUrl;
+    });
+}
+
+function cloneImageArray(sourceArr) {
+    if (!Array.isArray(sourceArr)) return [];
+    return sourceArr.map(item => ({
+        id: item.id || (Date.now() + Math.random()),
+        name: item.name,
+        element: item.element,
+        rotation: item.rotation || 0,
+        corners: item.corners ? JSON.parse(JSON.stringify(item.corners)) : null,
+        processedCanvas: null,
+        contrast: item.contrast !== undefined ? item.contrast : 1.0,
+        brightness: item.brightness !== undefined ? item.brightness : 0,
+        saturation: item.saturation !== undefined ? item.saturation : 1.0,
+        sharpness: item.sharpness !== undefined ? item.sharpness : 0,
+        shadowRemoval: !!item.shadowRemoval,
+        filterMode: item.filterMode || 'GRAYSCALE'
+    }));
+}
+
+function updateDBSyncIndicator(synced, isSaving = false) {
+    // DB sync indicator removed per user request
+}
+
+let studioDBSaveTimer = null;
+function scheduleStudioDBSave(delay = 500) {
+    clearTimeout(studioDBSaveTimer);
+    updateDBSyncIndicator(false, true);
+    studioDBSaveTimer = setTimeout(() => {
+        saveStudioToDB(currentMode);
+    }, delay);
+}
+
+async function saveStudioToDB(modeToSave) {
+    if (!dbLoaded) return;
+    const targetMode = modeToSave || currentMode;
+    if (targetMode !== 'DOC' && targetMode !== 'ID') return;
+    saveStudioState(targetMode);
+    try {
+        await window.DocIDStudioDB.init();
+        const serializedImages = (imageArray || []).map(serializeImageItem).filter(Boolean);
+        const docPayload = {
+            id: 'session',
+            images: serializedImages,
+            activeIndex: activeIndex,
+            corners: corners,
+            filterMode: filterMode,
+            shadowRemovalActive: shadowRemovalActive,
+            contrast: docStudioState.contrast,
+            brightness: docStudioState.brightness,
+            saturation: docStudioState.saturation,
+            sharpness: docStudioState.sharpness,
+            rotation: docStudioState.rotation,
+            zoomSrc: docStudioState.zoomSrc,
+            panSrc: docStudioState.panSrc,
+            zoomDst: docStudioState.zoomDst,
+            panDst: docStudioState.panDst,
+            updatedAt: Date.now()
+        };
+        await window.DocIDStudioDB.put('documentData', docPayload);
+
+        const serializedBuckets = (idStudioState.bucketPairs || []).map(b => ({
+            id: b.id,
+            leftData: b.left ? b.left.toDataURL('image/png') : null,
+            rightData: b.right ? b.right.toDataURL('image/png') : null
+        }));
+        const idPayload = {
+            id: 'session',
+            images: serializedImages,
+            activeIndex: activeIndex,
+            corners: corners,
+            filterMode: filterMode,
+            shadowRemovalActive: shadowRemovalActive,
+            contrast: idStudioState.contrast,
+            brightness: idStudioState.brightness,
+            saturation: idStudioState.saturation,
+            sharpness: idStudioState.sharpness,
+            rotation: idStudioState.rotation,
+            idLeftDataUrl: idStudioState.idLeftCanvas ? idStudioState.idLeftCanvas.toDataURL('image/png') : null,
+            idRightDataUrl: idStudioState.idRightCanvas ? idStudioState.idRightCanvas.toDataURL('image/png') : null,
+            activeSlot: idStudioState.activeSlot,
+            idSlotGeometry: idStudioState.idSlotGeometry,
+            bucketPairs: serializedBuckets,
+            activeBucketIdx: idStudioState.activeBucketIdx,
+            idOrientation: idStudioState.idOrientation,
+            checkCropMarks: idStudioState.checkCropMarks,
+            zoomSrc: idStudioState.zoomSrc,
+            panSrc: idStudioState.panSrc,
+            zoomDst: idStudioState.zoomDst,
+            panDst: idStudioState.panDst,
+            updatedAt: Date.now()
+        };
+        await window.DocIDStudioDB.put('idCardData', idPayload);
+    } catch (err) {
+        if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+            console.warn('saveStudioToDB quota exceeded — keeping in-memory workspace intact.');
+        } else {
+            console.warn('saveStudioToDB error:', err);
+        }
+    }
+}
+
+let dbLoaded = false;
+async function loadStudioFromDB() {
+    if (dbLoaded) return;
+    try {
+        await window.DocIDStudioDB.init();
+
+        const docData = await window.DocIDStudioDB.get('documentData', 'session');
+        const idData = await window.DocIDStudioDB.get('idCardData', 'session');
+
+        if (docData) {
+            if (docData.contrast !== undefined) docStudioState.contrast = docData.contrast;
+            if (docData.brightness !== undefined) docStudioState.brightness = docData.brightness;
+            if (docData.saturation !== undefined) docStudioState.saturation = docData.saturation;
+            if (docData.sharpness !== undefined) docStudioState.sharpness = docData.sharpness;
+            if (docData.rotation !== undefined) docStudioState.rotation = docData.rotation;
+            if (docData.filterMode) docStudioState.filterMode = docData.filterMode;
+            if (docData.shadowRemovalActive !== undefined) docStudioState.shadowRemovalActive = !!docData.shadowRemovalActive;
+            if (docData.zoomSrc !== undefined) docStudioState.zoomSrc = docData.zoomSrc;
+            if (docData.panSrc) docStudioState.panSrc = docData.panSrc;
+            if (docData.zoomDst !== undefined) docStudioState.zoomDst = docData.zoomDst;
+            if (docData.panDst) docStudioState.panDst = docData.panDst;
+            if (docData.corners) docStudioState.corners = docData.corners;
+            if (docData.activeIndex !== undefined) docStudioState.activeIndex = docData.activeIndex;
+        }
+
+        let restoredImages = [];
+        const sourceData = (currentMode === 'ID' && idData && Array.isArray(idData.images) && idData.images.length > 0)
+            ? idData
+            : ((docData && Array.isArray(docData.images) && docData.images.length > 0)
+                ? docData
+                : (idData && Array.isArray(idData.images) && idData.images.length > 0 ? idData : null));
+
+        if (sourceData && Array.isArray(sourceData.images)) {
+            for (const item of sourceData.images) {
+                const imgObj = await deserializeImageItem(item);
+                if (imgObj) restoredImages.push(imgObj);
+            }
+        }
+        if (restoredImages.length > 0) {
+            imageArray = imageArray.length > 0 ? restoredImages.concat(imageArray) : restoredImages;
+            activeIndex = Math.min(Math.max(0, sourceData.activeIndex !== undefined ? sourceData.activeIndex : 0), imageArray.length - 1);
+            if (sourceData.corners) corners = sourceData.corners;
+            if (sourceData.filterMode) filterMode = sourceData.filterMode;
+            shadowRemovalActive = !!sourceData.shadowRemovalActive;
+        }
+
+        if (idData) {
+            if (idData.contrast !== undefined) idStudioState.contrast = idData.contrast;
+            if (idData.brightness !== undefined) idStudioState.brightness = idData.brightness;
+            if (idData.saturation !== undefined) idStudioState.saturation = idData.saturation;
+            if (idData.sharpness !== undefined) idStudioState.sharpness = idData.sharpness;
+            if (idData.rotation !== undefined) idStudioState.rotation = idData.rotation;
+            if (idData.filterMode) idStudioState.filterMode = idData.filterMode;
+            if (idData.shadowRemovalActive !== undefined) idStudioState.shadowRemovalActive = !!idData.shadowRemovalActive;
+            if (idData.activeSlot !== undefined) {
+                idStudioState.activeSlot = idData.activeSlot;
+                activeSlot = idData.activeSlot;
+            }
+            if (idData.idSlotGeometry) {
+                idStudioState.idSlotGeometry = idData.idSlotGeometry;
+                idSlotGeometry = idData.idSlotGeometry;
+            }
+            if (idData.idOrientation) idStudioState.idOrientation = idData.idOrientation;
+            if (idData.checkCropMarks !== undefined) idStudioState.checkCropMarks = !!idData.checkCropMarks;
+            if (idData.zoomSrc !== undefined) idStudioState.zoomSrc = idData.zoomSrc;
+            if (idData.panSrc) idStudioState.panSrc = idData.panSrc;
+            if (idData.zoomDst !== undefined) idStudioState.zoomDst = idData.zoomDst;
+            if (idData.panDst) idStudioState.panDst = idData.panDst;
+            if (idData.idLeftDataUrl) {
+                idStudioState.idLeftCanvas = await createCanvasFromDataUrl(idData.idLeftDataUrl);
+                idLeftCanvas = idStudioState.idLeftCanvas;
+            }
+            if (idData.idRightDataUrl) {
+                idStudioState.idRightCanvas = await createCanvasFromDataUrl(idData.idRightDataUrl);
+                idRightCanvas = idStudioState.idRightCanvas;
+            }
+            if (Array.isArray(idData.bucketPairs) && idData.bucketPairs.length > 0) {
+                const restoredBuckets = [];
+                for (const b of idData.bucketPairs) {
+                    const lCanvas = await createCanvasFromDataUrl(b.leftData);
+                    const rCanvas = await createCanvasFromDataUrl(b.rightData);
+                    restoredBuckets.push({ id: b.id, left: lCanvas, right: rCanvas });
+                }
+                idStudioState.bucketPairs = restoredBuckets;
+                bucketPairs = idStudioState.bucketPairs;
+                activeBucketIdx = idData.activeBucketIdx !== undefined ? idData.activeBucketIdx : -1;
+            }
+        }
+
+        dbLoaded = true;
+
+        // Hydrate incoming image sent from standalone Image & PDF Editor page
+        try {
+            if (sessionStorage.getItem('monu_pending_doc_transfer') === '1' && window.ImagePDFEditorDB) {
+                sessionStorage.removeItem('monu_pending_doc_transfer');
+                const incoming = await window.ImagePDFEditorDB.getEditorData('pending_doc_studio_transfer');
+                if (incoming && incoming.dataUrl) {
+                    await window.ImagePDFEditorDB.saveEditorData('pending_doc_studio_transfer', null);
+                    const importedImg = await new Promise((res, rej) => {
+                        const im = new Image();
+                        im.onload = () => res(im);
+                        im.onerror = rej;
+                        im.src = incoming.dataUrl;
+                    });
+                    if (activeIndex !== -1 && imageArray[activeIndex]) {
+                        const activeObj = imageArray[activeIndex];
+                        activeObj.element = importedImg;
+                        activeObj.rotation = 0;
+                        activeObj.corners = null;
+                        activeObj.cornersDisplayDim = null;
+                        activeObj.processedCanvas = null;
+                    } else {
+                        imageArray.push({
+                            id: Date.now() + Math.random(),
+                            name: incoming.name || 'edited_document.png',
+                            element: importedImg,
+                            rotation: 0,
+                            corners: null,
+                            cornersDisplayDim: null,
+                            processedCanvas: null,
+                            contrast: 1.0,
+                            brightness: 0,
+                            saturation: 1.0,
+                            sharpness: 0,
+                            shadowRemoval: false,
+                            filterMode: 'GRAYSCALE'
+                        });
+                        activeIndex = imageArray.length - 1;
+                    }
+                    corners = null;
+                    if (typeof docStudioState !== 'undefined') {
+                        docStudioState.activeIndex = activeIndex;
+                        docStudioState.corners = null;
+                    }
+                    saveStudioToDB('DOC');
+                }
+            }
+        } catch (transferErr) {
+            console.warn('Pending Doc Studio transfer restore warning:', transferErr);
+        }
+
+        if (currentMode === 'DOC') {
+            rebuildGalleryStrip();
+            updateButtonStates();
+            const canvasSrc = document.getElementById('canvas-src');
+            const containerSrc = document.getElementById('container-src');
+            const srcEmptyMsg = document.getElementById('src-empty-msg');
+            const canvasDst = document.getElementById('canvas-dst');
+            const docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
+
+            if (imageArray.length > 0 && activeIndex !== -1 && imageArray[activeIndex]) {
+                if (canvasSrc) canvasSrc.style.display = 'block';
+                if (containerSrc) containerSrc.style.display = 'inline-block';
+                if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
+                if (canvasDst) canvasDst.style.display = 'block';
+                if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
+                setActiveImage(activeIndex);
+            }
+        } else if (currentMode === 'ID') {
+            const orientEl = document.getElementById('control-id-orientation');
+            if (orientEl && idStudioState.idOrientation) orientEl.value = idStudioState.idOrientation;
+            const cmEl = document.getElementById('check-crop-marks');
+            if (cmEl) cmEl.checked = idStudioState.checkCropMarks !== false;
+
+            rebuildGalleryStrip();
+            rebuildBucketDOM();
+            updateButtonStates();
+            drawIDPreviewComposite();
+
+            const canvasSrc = document.getElementById('canvas-src');
+            const containerSrc = document.getElementById('container-src');
+            const srcEmptyMsg = document.getElementById('src-empty-msg');
+
+            if (imageArray.length > 0 && activeIndex !== -1 && imageArray[activeIndex]) {
+                if (canvasSrc) canvasSrc.style.display = 'block';
+                if (containerSrc) containerSrc.style.display = 'inline-block';
+                if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
+                setActiveImage(activeIndex);
+            }
+        }
+    } catch (err) {
+        console.warn('loadStudioFromDB error:', err);
+    } finally {
+        dbLoaded = true;
+    }
+}
+
+function importImagesFromOtherStudio() {
+    const otherMode = currentMode === 'ID' ? 'DOC' : 'ID';
+    const sourceArr = otherMode === 'DOC' ? (docStudioState.imageArray || []) : (idStudioState.imageArray || []);
+    if (!sourceArr || sourceArr.length === 0) return;
+
+    let addedCount = 0;
+    sourceArr.forEach(srcItem => {
+        const alreadyExists = imageArray.some(img => img.id === srcItem.id || (img.name === srcItem.name && img.element && srcItem.element && img.element.src === srcItem.element.src));
+        if (!alreadyExists) {
+            imageArray.push({
+                ...srcItem,
+                id: Date.now() + Math.random(),
+                corners: srcItem.corners ? JSON.parse(JSON.stringify(srcItem.corners)) : null,
+                processedCanvas: null
+            });
+            addedCount++;
+        }
+    });
+
+    if (addedCount > 0) {
+        if (activeIndex === -1 && imageArray.length > 0) {
+            setActiveImage(0);
+        } else {
+            rebuildGalleryStrip();
+        }
+        updateButtonStates();
+        saveStudioToDB(currentMode);
+    }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+    loadStudioFromDB();
+    const cmEl = document.getElementById('check-crop-marks');
+    if (cmEl) {
+        cmEl.addEventListener('change', () => scheduleStudioDBSave(150));
+    }
+});
+
+window.addEventListener('pagehide', () => {
+    if (currentMode === 'DOC' || currentMode === 'ID') {
+        saveStudioToDB(currentMode);
+    }
+});
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && (currentMode === 'DOC' || currentMode === 'ID')) {
+        saveStudioToDB(currentMode);
+    }
+});
+
+// Studio State Isolation
+const docStudioState = {
+    activeIndex: -1,
+    corners: null,
+    tempCurrentCroppedCanvas: null,
+    filterMode: 'GRAYSCALE',
+    shadowRemovalActive: false,
+    contrast: 1.6,
+    brightness: -135,
+    saturation: 1.0,
+    sharpness: 0.0,
+    rotation: 0,
+    zoomSrc: 1.0,
+    panSrc: { x: 0, y: 0 },
+    zoomDst: 1.0,
+    panDst: { x: 0, y: 0 }
+};
+
+const idStudioState = {
+    activeIndex: -1,
+    corners: null,
+    tempCurrentCroppedCanvas: null,
+    filterMode: 'GRAYSCALE',
+    shadowRemovalActive: false,
+    contrast: 1.6,
+    brightness: -135,
+    saturation: 1.0,
+    sharpness: 0.0,
+    rotation: 0,
+    idLeftCanvas: null,
+    idRightCanvas: null,
+    activeSlot: null,
+    idSlotGeometry: { slot1: null, slot2: null },
+    bucketPairs: [],
+    activeBucketIdx: -1,
+    idOrientation: 'H',
+    checkCropMarks: true,
+    zoomSrc: 1.0,
+    panSrc: { x: 0, y: 0 },
+    zoomDst: 1.0,
+    panDst: { x: 0, y: 0 }
+};
+
+function saveStudioState(mode) {
+    saveCurrentActiveImageState();
+    const sc = document.getElementById('slider-contrast');
+    const sb = document.getElementById('slider-brightness');
+    const ss = document.getElementById('slider-saturation');
+    const sh = document.getElementById('slider-sharpness');
+    const rot = document.getElementById('control-rotation');
+
+    let canvasSrc = document.getElementById('canvas-src');
+    let displayW = canvasSrc ? (parseFloat(canvasSrc.style.width) || canvasSrc.width) : 0;
+    let displayH = canvasSrc ? (parseFloat(canvasSrc.style.height) || canvasSrc.height) : 0;
+    let normalizedCorners = null;
+    if (displayW > 0 && displayH > 0 && corners && isValidCornerQuad(corners)) {
+        normalizedCorners = {
+            tl: { x: corners.tl.x / displayW, y: corners.tl.y / displayH },
+            tr: { x: corners.tr.x / displayW, y: corners.tr.y / displayH },
+            br: { x: corners.br.x / displayW, y: corners.br.y / displayH },
+            bl: { x: corners.bl.x / displayW, y: corners.bl.y / displayH }
+        };
+    } else if (corners && isValidCornerQuad(corners)) {
+        normalizedCorners = JSON.parse(JSON.stringify(corners));
+    }
+
+    if (mode === 'DOC') {
+        docStudioState.activeIndex = activeIndex;
+        docStudioState.corners = normalizedCorners;
+        docStudioState.tempCurrentCroppedCanvas = tempCurrentCroppedCanvas;
+        docStudioState.filterMode = filterMode;
+        docStudioState.shadowRemovalActive = shadowRemovalActive;
+        docStudioState.contrast = sc ? parseFloat(sc.value) : 1.6;
+        docStudioState.brightness = sb ? parseInt(sb.value, 10) : -135;
+        docStudioState.saturation = ss ? parseFloat(ss.value) : 1.0;
+        docStudioState.sharpness = sh ? parseFloat(sh.value) : 0.0;
+        docStudioState.rotation = rot ? parseInt(rot.value, 10) : 0;
+        docStudioState.zoomSrc = zoomSrc;
+        docStudioState.panSrc = { ...panSrc };
+        docStudioState.zoomDst = zoomDst;
+        docStudioState.panDst = { ...panDst };
+    } else if (mode === 'ID') {
+        idStudioState.activeIndex = activeIndex;
+        idStudioState.corners = normalizedCorners;
+        idStudioState.tempCurrentCroppedCanvas = tempCurrentCroppedCanvas;
+        idStudioState.filterMode = filterMode;
+        idStudioState.shadowRemovalActive = shadowRemovalActive;
+        idStudioState.contrast = sc ? parseFloat(sc.value) : 1.6;
+        idStudioState.brightness = sb ? parseInt(sb.value, 10) : -135;
+        idStudioState.saturation = ss ? parseFloat(ss.value) : 1.0;
+        idStudioState.sharpness = sh ? parseFloat(sh.value) : 0.0;
+        idStudioState.rotation = rot ? parseInt(rot.value, 10) : 0;
+        idStudioState.idLeftCanvas = idLeftCanvas;
+        idStudioState.idRightCanvas = idRightCanvas;
+        idStudioState.activeSlot = activeSlot;
+        idStudioState.idSlotGeometry = JSON.parse(JSON.stringify(idSlotGeometry));
+        idStudioState.bucketPairs = bucketPairs;
+        idStudioState.activeBucketIdx = activeBucketIdx;
+        const orientEl = document.getElementById('control-id-orientation');
+        if (orientEl) idStudioState.idOrientation = orientEl.value;
+        const cmEl = document.getElementById('check-crop-marks');
+        if (cmEl) idStudioState.checkCropMarks = cmEl.checked;
+        idStudioState.zoomSrc = zoomSrc;
+        idStudioState.panSrc = { ...panSrc };
+        idStudioState.zoomDst = zoomDst;
+        idStudioState.panDst = { ...panDst };
+    }
+}
+
+function clearStudioCanvases() {
+    ['canvas-src', 'canvas-dst', 'canvas-id-dst', 'canvas-hidden'].forEach(id => {
+        const c = document.getElementById(id);
+        if (c) {
+            const ctx = c.getContext('2d');
+            if (ctx) ctx.clearRect(0, 0, c.width, c.height);
+            c.width = 1;
+            c.height = 1;
+            c.style.width = '0px';
+            c.style.height = '0px';
+        }
+    });
+    ['tl', 'tr', 'br', 'bl'].forEach(pt => {
+        const el = document.getElementById('pt-' + pt);
+        if (el) el.style.display = 'none';
+    });
+    const polygon = document.getElementById('crop-polygon');
+    if (polygon) polygon.setAttribute('points', '');
+}
+
+function cleanupModuleResources(fromMode, toMode) {
+    studioSessionToken++;
+    if (liveTransformFrame) {
+        cancelAnimationFrame(liveTransformFrame);
+        liveTransformFrame = null;
+    }
+    if (transformTimer) {
+        clearTimeout(transformTimer);
+        transformTimer = null;
+    }
+
+    if (tempCurrentCroppedCanvas) {
+        let ctx = tempCurrentCroppedCanvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, tempCurrentCroppedCanvas.width, tempCurrentCroppedCanvas.height);
+        tempCurrentCroppedCanvas.width = 1;
+        tempCurrentCroppedCanvas.height = 1;
+        tempCurrentCroppedCanvas = null;
+    }
+
+    if (fromMode === 'EDITOR') {
+        if (typeof HISTORY !== 'undefined' && Array.isArray(HISTORY) && HISTORY.length > 10) {
+            HISTORY = HISTORY.slice(HISTORY.length - 10);
+            if (typeof updateURBtns === 'function') updateURBtns();
+        }
+    }
+}
+
+function switchMode(mode) {
+    if (currentMode === mode) return;
+
+    const previousMode = currentMode;
+    if (previousMode === 'DOC' || previousMode === 'ID') {
+        saveStudioState(previousMode);
+        if (dbLoaded) saveStudioToDB(previousMode);
+    }
+    cleanupModuleResources(previousMode, mode);
+    currentMode = mode;
+
+    const tabDoc = document.getElementById('tab-doc');
+    const tabId = document.getElementById('tab-id');
+    const tabEditor = document.getElementById('tab-editor');
+    const enhancerWs = document.getElementById('enhancer-main-workspace');
+    const editorWs = document.getElementById('editor-main-workspace');
+    const docSwitchBar = document.getElementById('docStudioToolSwitch');
+
+    if (mode === 'DOC') {
+        if (tabDoc) tabDoc.className = 'mode-tab active'; 
+        if (tabId) tabId.className = 'mode-tab';
+        if (tabEditor) tabEditor.className = 'mode-tab';
+        if (docSwitchBar) docSwitchBar.style.display = 'flex';
+        if (enhancerWs) {
+            enhancerWs.style.display = (docStudioActiveSubTool === 'img2pdf' || docStudioActiveSubTool === 'pdfcompress') ? 'none' : 'grid';
+            enhancerWs.classList.remove('id-mode');
+        }
+        if (editorWs) {
+            if (docStudioActiveSubTool === 'img2pdf' || docStudioActiveSubTool === 'pdfcompress') {
+                editorWs.classList.add('doc-subtool-hosted');
+                editorWs.style.display = 'flex';
+            } else {
+                editorWs.classList.remove('doc-subtool-hosted');
+                editorWs.style.display = 'none';
+            }
+        }
+
+        document.getElementById('side-selector-container').style.display = 'none'; 
+        document.getElementById('export-doc-section').style.display = 'block';
+        document.getElementById('export-id-section').style.display = 'none'; 
+        document.getElementById('btn-save-bucket').style.display = 'none';
+        document.getElementById('btn-optimize-all').style.display = 'block';
+        document.getElementById('id-bucket-container').style.display = 'none'; 
+        document.getElementById('screen2-title').innerText = "Live Filter Output Render";
+        document.getElementById('group-id-orientation').style.display = 'none';
+        document.getElementById('badge-src-dim').innerText = "A4 / Source View";
+        document.getElementById('badge-dst-dim').innerText = "Scanned Output View";
+
+        // Isolation: Hide ID Card Studio container and show Document Studio container
+        const containerDocDst = document.getElementById('container-dst');
+        const containerIdDst = document.getElementById('container-id-dst');
+        if (containerIdDst) containerIdDst.style.display = 'none';
+        if (containerDocDst) containerDocDst.style.display = 'inline-block';
+
+        // Restore Document Studio state
+        if (docStudioState.activeIndex !== undefined && docStudioState.activeIndex !== -1) {
+            activeIndex = docStudioState.activeIndex;
+        }
+        corners = (docStudioState.corners && isValidCornerQuad(docStudioState.corners)) ? JSON.parse(JSON.stringify(docStudioState.corners)) : null;
+        tempCurrentCroppedCanvas = docStudioState.tempCurrentCroppedCanvas;
+        filterMode = docStudioState.filterMode;
+        shadowRemovalActive = docStudioState.shadowRemovalActive;
+        zoomSrc = docStudioState.zoomSrc;
+        panSrc = { ...docStudioState.panSrc };
+        zoomDst = docStudioState.zoomDst;
+        panDst = { ...docStudioState.panDst };
+        updateContainerTransform('src');
+        updateContainerTransform('dst');
+
+        // Restore sliders
+        const sc = document.getElementById('slider-contrast');
+        const sb = document.getElementById('slider-brightness');
+        const ss = document.getElementById('slider-saturation');
+        const sh = document.getElementById('slider-sharpness');
+        const rot = document.getElementById('control-rotation');
+        if (sc) sc.value = docStudioState.contrast;
+        if (sb) sb.value = docStudioState.brightness;
+        if (ss) ss.value = docStudioState.saturation;
+        if (sh) sh.value = docStudioState.sharpness;
+        if (rot) rot.value = docStudioState.rotation;
+
+        const btnSr = document.getElementById('btn-shadow-removal');
+        if (btnSr) {
+            btnSr.innerText = `Shadow: ${shadowRemovalActive ? 'ON' : 'OFF'}`;
+            btnSr.classList.toggle('active', shadowRemovalActive);
+        }
+        setFilterMode(filterMode);
+        updateSlidersLive();
+
+        // Clear canvases to isolate and prevent stale preview leak
+        clearStudioCanvases();
+
+        rebuildGalleryStrip();
+        updateButtonStates();
+
+        const canvasSrc = document.getElementById('canvas-src');
+        const containerSrc = document.getElementById('container-src');
+        const srcEmptyMsg = document.getElementById('src-empty-msg');
+        const canvasDst = document.getElementById('canvas-dst');
+        const docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
+
+        if (imageArray.length > 0 && activeIndex !== -1 && imageArray[activeIndex]) {
+            if (canvasSrc) canvasSrc.style.display = 'block';
+            if (containerSrc) containerSrc.style.display = 'inline-block';
+            if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
+            if (canvasDst) canvasDst.style.display = 'block';
+            if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
+            setActiveImage(activeIndex);
+        } else {
+            // Document Studio empty state: strictly clean, no card slot, no card canvas, no card preview
+            activeIndex = -1;
+            if (canvasSrc) canvasSrc.style.display = 'none';
+            if (containerSrc) containerSrc.style.display = 'none';
+            if (srcEmptyMsg) {
+                srcEmptyMsg.style.display = 'flex';
+                const st = document.getElementById('src-empty-title');
+                const sd = document.getElementById('src-empty-desc');
+                if (st) st.innerText = "No Document Loaded";
+                if (sd) sd.innerText = "Click 'Click or Drop Files' in the sidebar to upload.";
+            }
+            if (canvasDst) {
+                canvasDst.style.display = 'none';
+                let ctx = canvasDst.getContext('2d');
+                if (ctx) ctx.clearRect(0, 0, canvasDst.width, canvasDst.height);
+                canvasDst.width = 1;
+                canvasDst.height = 1;
+            }
+            if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'flex';
+            document.getElementById('badge-src-dim').innerText = "A4 / Source View";
+            document.getElementById('badge-dst-dim').innerText = "Scanned Output View";
+            document.getElementById('screen2-title').innerText = "Live Filter Output Render";
+        }
+        if (dbLoaded) saveStudioToDB('DOC');
+    } else if (mode === 'ID') {
+        if (tabDoc) tabDoc.className = 'mode-tab'; 
+        if (tabId) tabId.className = 'mode-tab active';
+        if (tabEditor) tabEditor.className = 'mode-tab';
+        if (docSwitchBar) docSwitchBar.style.display = 'none';
+        if (enhancerWs) {
+            enhancerWs.style.display = 'grid';
+            enhancerWs.classList.add('id-mode');
+        }
+        if (editorWs) {
+            editorWs.classList.remove('doc-subtool-hosted');
+            editorWs.style.display = 'none';
+        }
+
+        document.getElementById('side-selector-container').style.display = 'grid'; 
+        document.getElementById('export-doc-section').style.display = 'none';
+        document.getElementById('export-id-section').style.display = 'block'; 
+        document.getElementById('btn-save-bucket').style.display = 'block';
+        document.getElementById('btn-optimize-all').style.display = 'none';
+        document.getElementById('id-bucket-container').style.display = 'flex'; 
+        document.getElementById('screen2-title').innerText = "ID Slots Preview";
+        document.getElementById('group-id-orientation').style.display = 'block';
+        document.getElementById('badge-src-dim').innerText = "Source Card View";
+        document.getElementById('badge-dst-dim').innerText = "ISO CR80 Slot Preview";
+
+        // Isolation: Hide Document Studio container and show ID Card Studio container
+        const containerDocDst = document.getElementById('container-dst');
+        const containerIdDst = document.getElementById('container-id-dst');
+        if (containerDocDst) containerDocDst.style.display = 'none';
+        if (containerIdDst) containerIdDst.style.display = 'inline-block';
+
+        // Restore ID Card Studio state
+        if (idStudioState.activeIndex !== undefined && idStudioState.activeIndex !== -1) {
+            activeIndex = idStudioState.activeIndex;
+        }
+        corners = (idStudioState.corners && isValidCornerQuad(idStudioState.corners)) ? JSON.parse(JSON.stringify(idStudioState.corners)) : null;
+        tempCurrentCroppedCanvas = idStudioState.tempCurrentCroppedCanvas;
+        filterMode = idStudioState.filterMode;
+        shadowRemovalActive = idStudioState.shadowRemovalActive;
+        idLeftCanvas = idStudioState.idLeftCanvas;
+        idRightCanvas = idStudioState.idRightCanvas;
+        activeSlot = idStudioState.activeSlot;
+        idSlotGeometry = JSON.parse(JSON.stringify(idStudioState.idSlotGeometry));
+        bucketPairs = idStudioState.bucketPairs;
+        activeBucketIdx = idStudioState.activeBucketIdx;
+        zoomSrc = idStudioState.zoomSrc;
+        panSrc = { ...idStudioState.panSrc };
+        zoomDst = idStudioState.zoomDst;
+        panDst = { ...idStudioState.panDst };
+        updateContainerTransform('src');
+        updateContainerTransform('dst');
+
+        const sc = document.getElementById('slider-contrast');
+        const sb = document.getElementById('slider-brightness');
+        const ss = document.getElementById('slider-saturation');
+        const sh = document.getElementById('slider-sharpness');
+        const rot = document.getElementById('control-rotation');
+        if (sc) sc.value = idStudioState.contrast;
+        if (sb) sb.value = idStudioState.brightness;
+        if (ss) ss.value = idStudioState.saturation;
+        if (sh) sh.value = idStudioState.sharpness;
+        if (rot) rot.value = idStudioState.rotation;
+
+        const orientEl = document.getElementById('control-id-orientation');
+        if (orientEl) orientEl.value = idStudioState.idOrientation || 'H';
+        const cmEl = document.getElementById('check-crop-marks');
+        if (cmEl) cmEl.checked = idStudioState.checkCropMarks !== false;
+
+        const btnSr = document.getElementById('btn-shadow-removal');
+        if (btnSr) {
+            btnSr.innerText = `Shadow: ${shadowRemovalActive ? 'ON' : 'OFF'}`;
+            btnSr.classList.toggle('active', shadowRemovalActive);
+        }
+        setFilterMode(filterMode);
+        updateSlidersLive();
+
+        clearStudioCanvases();
+        rebuildGalleryStrip();
+        rebuildBucketDOM();
+        updateButtonStates();
+
+        const canvasSrc = document.getElementById('canvas-src');
+        const containerSrc = document.getElementById('container-src');
+        const srcEmptyMsg = document.getElementById('src-empty-msg');
+
+        if (!activeSlot) {
+            if (!idLeftCanvas) activeSlot = 'left';
+            else if (!idRightCanvas) activeSlot = 'right';
+            else activeSlot = 'left';
+        }
+
+        if (imageArray.length > 0 && activeIndex !== -1 && imageArray[activeIndex]) {
+            if (canvasSrc) canvasSrc.style.display = 'block';
+            if (containerSrc) containerSrc.style.display = 'inline-block';
+            if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
+            setActiveImage(activeIndex);
+        } else {
+            activeIndex = -1;
+            if (canvasSrc) canvasSrc.style.display = 'none';
+            if (containerSrc) containerSrc.style.display = 'none';
+            if (srcEmptyMsg) {
+                srcEmptyMsg.style.display = 'flex';
+                const st = document.getElementById('src-empty-title');
+                const sd = document.getElementById('src-empty-desc');
+                if (st) st.innerText = "No Card Loaded";
+                if (sd) sd.innerText = "Click 'Click or Drop Files' to load an ID card image.";
+            }
+            drawIDPreviewComposite();
+        }
+        if (dbLoaded) saveStudioToDB('ID');
+    } else if (mode === 'EDITOR') {
+        if (tabDoc) tabDoc.className = 'mode-tab'; 
+        if (tabId) tabId.className = 'mode-tab';
+        if (tabEditor) tabEditor.className = 'mode-tab active';
+        if (docSwitchBar) docSwitchBar.style.display = 'none';
+        if (enhancerWs) enhancerWs.style.display = 'none';
+        if (editorWs) {
+            editorWs.classList.remove('doc-subtool-hosted');
+            editorWs.style.display = 'flex';
+        }
+        if (typeof window.switchTool === 'function' && (typeof window.TOOL === 'undefined' || window.TOOL === 'img2pdf' || window.TOOL === 'pdfcompress')) {
+            // Keep Image Editor on image utilities and PDF Watermark when Images to PDF / PDF Optimizer are hosted inside Document Studio
+            try {
+                if (typeof TOOL !== 'undefined' && (TOOL === 'img2pdf' || TOOL === 'pdfcompress')) {
+                    window.switchTool('compress', null);
+                }
+            } catch (e) {}
+        }
+    }
+}
+
+window.switchDocStudioTool = function(subTool, triggerBtn, skipRouteSync = false) {
+    const normalized = (subTool === 'img2pdf' || subTool === 'pdfcompress') ? subTool : 'scanner';
+    docStudioActiveSubTool = normalized;
+    window._docStudioActiveSubTool = normalized;
+
+    const docSwitchBar = document.getElementById('docStudioToolSwitch');
+    if (docSwitchBar) {
+        docSwitchBar.style.display = (currentMode === 'DOC') ? 'flex' : 'none';
+        docSwitchBar.querySelectorAll('.doc-tool-tab').forEach(tab => {
+            tab.classList.toggle('active', tab.getAttribute('data-doc-tool') === normalized || tab === triggerBtn);
+        });
+    }
+
+    const enhancerWs = document.getElementById('enhancer-main-workspace');
+    const editorWs = document.getElementById('editor-main-workspace');
+
+    if (currentMode !== 'DOC') {
+        if (normalized === 'scanner') return;
+        switchMode('DOC');
+    }
+
+    if (normalized === 'scanner') {
+        if (enhancerWs) {
+            enhancerWs.style.display = 'grid';
+            enhancerWs.classList.remove('id-mode');
+        }
+        if (editorWs) {
+            editorWs.classList.remove('doc-subtool-hosted');
+            editorWs.style.display = 'none';
+        }
+    } else {
+        if (enhancerWs) enhancerWs.style.display = 'none';
+        if (editorWs) {
+            editorWs.classList.add('doc-subtool-hosted');
+            editorWs.style.display = 'flex';
+        }
+        if (typeof window.switchTool === 'function') {
+            window.switchTool(normalized, null, true);
+        }
+    }
+
+    if (!skipRouteSync && !window._monuSyncingRoute && window.MonuRouter && typeof window.MonuRouter.syncToolRoute === 'function') {
+        const targetRoute = normalized === 'img2pdf' ? '/image-to-pdf' : (normalized === 'pdfcompress' ? '/pdf-compress' : '/document-enhance');
+        window.MonuRouter.syncToolRoute(targetRoute);
+    }
+};
+
+function getOrGenerateCroppedCanvas() {
+    if (tempCurrentCroppedCanvas) return tempCurrentCroppedCanvas;
+
+    if (activeIndex === -1 && imageArray.length > 0) {
+        setActiveImage(0);
+    }
+
+    if (activeIndex !== -1 && imageArray[activeIndex]) {
+        try {
+            processImageTransform();
+        } catch (e) {
+            console.warn("processImageTransform catch in getOrGenerateCroppedCanvas:", e);
+        }
+        if (tempCurrentCroppedCanvas) return tempCurrentCroppedCanvas;
+
+        let imgObj = imageArray[activeIndex];
+        if (imgObj && imgObj.element) {
+            tempCurrentCroppedCanvas = renderRotatedOriginalToCanvas(imgObj);
+            return tempCurrentCroppedCanvas;
+        }
+    }
+    return null;
+}
+
+function assignCroppedToSide(side) {
+    if (activeIndex === -1 && imageArray.length > 0) {
+        setActiveImage(0);
+    }
+    let croppedCanvas = getOrGenerateCroppedCanvas();
+    if (!croppedCanvas && imageArray.length > 0) {
+        setActiveImage(activeIndex >= 0 ? activeIndex : 0);
+        croppedCanvas = getOrGenerateCroppedCanvas();
+    }
+    if (!croppedCanvas) { 
+        alert("Please upload or select an image first!"); 
+        return; 
+    }
+    let targetHolder = document.createElement('canvas'); 
+    targetHolder.width = croppedCanvas.width; 
+    targetHolder.height = croppedCanvas.height;
+    targetHolder.getContext('2d').drawImage(croppedCanvas, 0, 0);
+    
+    let btn = document.getElementById(side === 'left' ? 'btn-assign-left' : 'btn-assign-right');
+    if (side === 'left') { 
+        idLeftCanvas = targetHolder; 
+        if (!idRightCanvas) {
+            activeSlot = 'right'; // Auto-advance to Slot 2
+        } else {
+            activeSlot = 'left';
+        }
+        if (btn) {
+            btn.style.borderColor = '#1fd1f9'; 
+            setTimeout(() => { btn.style.borderColor = ''; }, 600); 
+        }
+    } else { 
+        idRightCanvas = targetHolder; 
+        if (!idLeftCanvas) {
+            activeSlot = 'left'; // Auto-advance to Slot 1
+        } else {
+            activeSlot = 'right';
+        }
+        if (btn) {
+            btn.style.borderColor = '#b621fe'; 
+            setTimeout(() => { btn.style.borderColor = ''; }, 600); 
+        }
+    }
+    let s2 = document.getElementById('screen2-title');
+    if (s2) s2.innerText = "ID Slots Preview"; 
+    drawIDPreviewComposite();
+    saveStudioToDB('ID');
+}
+
+document.getElementById('file-input').addEventListener('change', async function(e) {
+    if(e.target.files.length === 0) return;
+    let files = Array.from(e.target.files); 
+    let filesProcessed = 0; 
+    let originalLength = imageArray.length;
+    
+    for (let file of files) {
+        if (file.type === "application/pdf") { 
+            await processPdfFile(file); 
+            filesProcessed++; 
+        } else {
+            await new Promise((resolve) => {
+                let reader = new FileReader();
+                reader.onload = function(event) {
+                    let img = new Image();
+                    img.onload = function() { 
+                        imageArray.push({ 
+                            id: Date.now() + Math.random(), 
+                            name: file.name, 
+                            element: img, 
+                            rotation: 0, 
+                            corners: null, 
+                            processedCanvas: null,
+                            contrast: 1.0,
+                            brightness: 0,
+                            saturation: 1.0,
+                            sharpness: 0,
+                            shadowRemoval: false,
+                            filterMode: 'GRAYSCALE'
+                        }); 
+                        resolve(); 
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+            filesProcessed++;
+        }
+        if(filesProcessed === files.length) { 
+            rebuildGalleryStrip(); 
+            if(activeIndex === -1 && imageArray.length > 0) {
+                setActiveImage(0);
+            }
+            updateButtonStates(); 
+            saveStudioToDB(currentMode);
+        }
+    }
+});
+
+async function processPdfFile(file) {
+    return new Promise((resolve) => {
+        let reader = new FileReader();
+        reader.onload = async function(e) {
+            try {
+                let typedarray = new Uint8Array(e.target.result);
+                let attempts = 0;
+                let loadingTask = pdfjsLib.getDocument({
+                    data: typedarray,
+                    onPassword: (updatePassword, reason) => {
+                        attempts++;
+                        if (attempts > 3) {
+                            updatePassword(new Error('Password attempts exceeded'));
+                            return;
+                        }
+                        let pwd = null;
+                        try {
+                            const promptText = reason === 1
+                                ? `🔒 "${file.name}" is password protected.\nPlease enter the PDF Password:`
+                                : `❌ Incorrect password for "${file.name}".\nPlease enter the correct password:`;
+                            pwd = window.prompt(promptText);
+                        } catch (err) {
+                            console.warn('window.prompt unavailable:', err);
+                        }
+                        if (pwd !== null && pwd !== '') {
+                            updatePassword(pwd);
+                        } else {
+                            updatePassword(new Error('Password entry cancelled'));
+                        }
+                    }
+                });
+                let pdf = await loadingTask.promise;
+                for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                    let page = await pdf.getPage(pageNum); 
+                    let viewport = page.getViewport({scale: 2.0});
+                    let canvas = document.createElement('canvas'); 
+                    canvas.width = viewport.width; 
+                    canvas.height = viewport.height;
+                    await page.render({canvasContext: canvas.getContext('2d'), viewport: viewport}).promise;
+                    
+                    let img = new Image();
+                    await new Promise((imgResolve) => {
+                        img.onload = () => { 
+                            imageArray.push({ 
+                                id: Date.now() + Math.random(), 
+                                name: `${file.name}_p${pageNum}`, 
+                                element: img, 
+                                rotation: 0, 
+                                corners: null, 
+                                processedCanvas: null,
+                                contrast: 1.0,
+                                brightness: 0,
+                                saturation: 1.0,
+                                sharpness: 0,
+                                shadowRemoval: false,
+                                filterMode: 'GRAYSCALE'
+                            }); 
+                            imgResolve(); 
+                        };
+                        img.src = canvas.toDataURL('image/jpeg', 0.95);
+                    });
+                }
+            } catch (err) { 
+                console.error("PDF Processing Error:", err); 
+            }
+            resolve();
+        };
+        reader.readAsArrayBuffer(file);
+    });
+}
+
+function rebuildGalleryStrip() {
+    let strip = document.getElementById('gallery-strip'); 
+    if (!strip) return;
+    strip.innerHTML = '';
+    let countEl = document.getElementById('gallery-count');
+    if (countEl) countEl.innerText = `${imageArray.length} IMG`;
+
+    if (imageArray.length === 0) { 
+        let emptyDiv = document.createElement('div');
+        emptyDiv.style.cssText = 'color: var(--text-muted); font-size: 13px; text-align: center; padding: 20px 8px;';
+        emptyDiv.innerText = 'No files loaded.';
+        strip.appendChild(emptyDiv);
+        return; 
+    }
+    imageArray.forEach((imgObj, idx) => {
+        let box = document.createElement('div'); 
+        box.className = `thumb-box ${idx === activeIndex ? 'active' : ''}`; 
+        box.onclick = () => setActiveImage(idx);
+        
+        let imgEl = document.createElement('img'); 
+        imgEl.src = imgObj.element.src;
+        
+        let deleteBtn = document.createElement('button'); 
+        deleteBtn.className = 'thumb-delete'; 
+        deleteBtn.innerHTML = '&times;';
+        deleteBtn.onclick = (e) => { 
+            e.stopPropagation(); 
+            deleteImage(idx); 
+        };
+        
+        box.appendChild(deleteBtn); 
+        box.appendChild(imgEl); 
+        strip.appendChild(box);
+    });
+}
+
+function deleteImage(idx) {
+    imageArray.splice(idx, 1);
+    if (imageArray.length === 0) {
+        activeIndex = -1; 
+        tempCurrentCroppedCanvas = null;
+        let cSrc = document.getElementById('canvas-src');
+        let cDst = document.getElementById('canvas-dst');
+        let cIdDst = document.getElementById('canvas-id-dst');
+        let cHidden = document.getElementById('canvas-hidden');
+        if (cSrc) {
+            let ctx = cSrc.getContext('2d');
+            if (ctx) ctx.clearRect(0, 0, cSrc.width, cSrc.height);
+            cSrc.width = 1; cSrc.height = 1;
+            cSrc.style.width = '0px'; cSrc.style.height = '0px';
+            cSrc.style.display = 'none';
+        }
+        let containerSrc = document.getElementById('container-src');
+        if (containerSrc) containerSrc.style.display = 'none';
+        let srcEmptyMsg = document.getElementById('src-empty-msg');
+        if (srcEmptyMsg) srcEmptyMsg.style.display = 'flex';
+
+        if (currentMode === 'DOC') {
+            if (cDst) {
+                let ctx = cDst.getContext('2d');
+                if (ctx) ctx.clearRect(0, 0, cDst.width, cDst.height);
+                cDst.width = 1; cDst.height = 1;
+                cDst.style.width = '0px'; cDst.style.height = '0px';
+                cDst.style.display = 'none';
+            }
+            let docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
+            if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'flex';
+            let badgeSrc = document.getElementById('badge-src-dim');
+            if (badgeSrc) badgeSrc.innerText = "A4 / Source View";
+            let badgeDst = document.getElementById('badge-dst-dim');
+            if (badgeDst) badgeDst.innerText = "Scanned Output View";
+        } else if (currentMode === 'ID') {
+            drawIDPreviewComposite();
+        }
+
+        if (cHidden) {
+            let ctx = cHidden.getContext('2d');
+            if (ctx) ctx.clearRect(0, 0, cHidden.width, cHidden.height);
+            cHidden.width = 1; cHidden.height = 1;
+        }
+        ['tl', 'tr', 'br', 'bl'].forEach(pt => {
+            let el = document.getElementById('pt-' + pt);
+            if (el) el.style.display = 'none';
+        });
+        let polygon = document.getElementById('crop-polygon');
+        if (polygon) polygon.setAttribute('points', '');
+    } else { 
+        if (activeIndex >= imageArray.length) activeIndex = imageArray.length - 1; 
+        setActiveImage(activeIndex); 
+    }
+    rebuildGalleryStrip(); 
+    updateButtonStates();
+    saveStudioToDB(currentMode);
+}
+
+function updateButtonStates() {
+    let disabled = imageArray.length === 0;
+    ['btn-optimize-all', 'btn-effect-threshold', 'btn-effect-grayscale', 'btn-effect-color', 'btn-effect-enhance', 'btn-shadow-removal', 'btn-save-img', 'btn-save-pdf', 'btn-save-bucket', 'btn-print-doc', 'btn-doc-send-to'].forEach(id => {
+        let el = document.getElementById(id);
+        if (el) el.disabled = disabled;
+    });
+}
+
+function renderRotatedOriginalToCanvas(imgObj) {
+    let tempCanvas = document.createElement('canvas'); 
+    let tempCtx = tempCanvas.getContext('2d'); 
+    let img = imgObj.element;
+    if (imgObj.rotation === 90 || imgObj.rotation === 270) { 
+        tempCanvas.width = img.height; 
+        tempCanvas.height = img.width; 
+    } else { 
+        tempCanvas.width = img.width; 
+        tempCanvas.height = img.height; 
+    }
+    tempCtx.translate(tempCanvas.width / 2, tempCanvas.height / 2); 
+    tempCtx.rotate((imgObj.rotation * Math.PI) / 180); 
+    tempCtx.drawImage(img, -img.width / 2, -img.height / 2);
+    return tempCanvas;
+}
+
+function saveCurrentActiveImageState() {
+    if (activeIndex !== -1 && imageArray[activeIndex]) {
+        let curr = imageArray[activeIndex];
+        let sc = document.getElementById('slider-contrast');
+        let sb = document.getElementById('slider-brightness');
+        let ss = document.getElementById('slider-saturation');
+        let sh = document.getElementById('slider-sharpness');
+        if (sc) curr.contrast = parseFloat(sc.value);
+        if (sb) curr.brightness = parseInt(sb.value, 10);
+        if (ss) curr.saturation = parseFloat(ss.value);
+        if (sh) curr.sharpness = parseFloat(sh.value);
+        curr.shadowRemoval = shadowRemovalActive;
+        curr.filterMode = filterMode;
+        let rot = document.getElementById('control-rotation');
+        if (rot) curr.rotation = parseInt(rot.value, 10);
+        
+        let canvasSrc = document.getElementById('canvas-src');
+        if (canvasSrc && corners && isValidCornerQuad(corners)) {
+            let displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
+            let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
+            if (displayW > 10 && displayH > 10) {
+                curr.corners = {
+                    tl: { x: corners.tl.x / displayW, y: corners.tl.y / displayH },
+                    tr: { x: corners.tr.x / displayW, y: corners.tr.y / displayH },
+                    br: { x: corners.br.x / displayW, y: corners.br.y / displayH },
+                    bl: { x: corners.bl.x / displayW, y: corners.bl.y / displayH }
+                };
+                curr.cornersDisplayDim = { w: displayW, h: displayH };
+            }
+        }
+    }
+}
+
+function setActiveImage(idx) {
+    if(idx < 0 || idx >= imageArray.length) return;
+    if (activeIndex !== idx && activeIndex >= 0 && activeIndex < imageArray.length) {
+        saveCurrentActiveImageState();
+    }
+    activeIndex = idx; 
+    let imgObj = imageArray[activeIndex]; 
+    rebuildGalleryStrip();
+    
+    let rotatedBase = renderRotatedOriginalToCanvas(imgObj);
+    let hiddenCanvas = document.getElementById('canvas-hidden'); 
+    hiddenCanvas.width = rotatedBase.width; 
+    hiddenCanvas.height = rotatedBase.height;
+    hiddenCanvas.getContext('2d').drawImage(rotatedBase, 0, 0);
+    
+    let canvasSrc = document.getElementById('canvas-src'); 
+    if (canvasSrc) canvasSrc.style.display = 'block';
+    let containerSrc = document.getElementById('container-src');
+    if (containerSrc) containerSrc.style.display = 'inline-block';
+    let srcEmptyMsg = document.getElementById('src-empty-msg');
+    if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
+
+    let viewportSrc = document.getElementById('viewport-src');
+    let vpW = viewportSrc && viewportSrc.clientWidth > 100 ? viewportSrc.clientWidth : 500;
+    let vpH = viewportSrc && viewportSrc.clientHeight > 100 ? viewportSrc.clientHeight : 500;
+    let maxDisplayW = Math.max(200, vpW - 32);
+    let maxDisplayH = Math.max(200, vpH - 32);
+    let scale = Math.min(1.0, maxDisplayW / rotatedBase.width, maxDisplayH / rotatedBase.height);
+    let displayW = Math.max(150, Math.round(rotatedBase.width * scale));
+    let displayH = Math.max(150, Math.round(rotatedBase.height * scale));
+
+    // High quality preview resolution (70% of original, i.e. 30% less than original):
+    let qualityScale = 0.70;
+    let previewW = Math.max(displayW, Math.round(rotatedBase.width * qualityScale));
+    let previewH = Math.max(displayH, Math.round(rotatedBase.height * qualityScale));
+    previewW = Math.min(rotatedBase.width, previewW);
+    previewH = Math.min(rotatedBase.height, previewH);
+
+    canvasSrc.width = previewW;
+    canvasSrc.height = previewH;
+    canvasSrc.style.width = displayW + 'px';
+    canvasSrc.style.height = displayH + 'px';
+    let ctx = canvasSrc.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(rotatedBase, 0, 0, previewW, previewH);
+    
+    if (currentMode === 'ID') {
+        if (!activeSlot) {
+            if (!idLeftCanvas) activeSlot = 'left';
+            else if (!idRightCanvas) activeSlot = 'right';
+            else activeSlot = 'left';
+        } else if (idLeftCanvas && !idRightCanvas && activeSlot === 'left') {
+            activeSlot = 'right';
+        }
+        let s2 = document.getElementById('screen2-title');
+        if (s2) s2.innerText = "ID Slots Preview";
+        drawIDPreviewComposite();
+    } else {
+        let canvasDst = document.getElementById('canvas-dst');
+        if (canvasDst) {
+            canvasDst.style.display = 'block';
+            canvasDst.width = previewW;
+            canvasDst.height = previewH;
+            canvasDst.style.width = displayW + 'px';
+            canvasDst.style.height = displayH + 'px';
+            let dstCtx = canvasDst.getContext('2d');
+            dstCtx.imageSmoothingEnabled = true;
+            dstCtx.imageSmoothingQuality = 'high';
+            if (imgObj && imgObj.processedCanvas) {
+                dstCtx.drawImage(imgObj.processedCanvas, 0, 0, previewW, previewH);
+            }
+        }
+        let docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
+        if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
+    }
+
+    zoomSrc = 1.0; panSrc = { x: 0, y: 0 }; updateContainerTransform('src');
+    zoomDst = 1.0; panDst = { x: 0, y: 0 }; updateContainerTransform('dst');
+    let badgeSrc = document.getElementById('badge-src-dim'); 
+    if(badgeSrc) badgeSrc.innerText = `Original: ${rotatedBase.width}x${rotatedBase.height} | Preview: ${previewW}x${previewH}`;
+    let badgeDst = document.getElementById('badge-dst-dim'); 
+    if(badgeDst) badgeDst.innerText = currentMode === 'ID' ? "ISO CR80 Slot Preview" : "Output Preview (High-Res)";
+
+    document.getElementById('control-rotation').value = imgObj.rotation !== undefined ? imgObj.rotation : 0;
+    
+    // Load individual saved filter settings
+    document.getElementById('slider-contrast').value = imgObj.contrast !== undefined ? imgObj.contrast : 1.0;
+    document.getElementById('slider-brightness').value = imgObj.brightness !== undefined ? imgObj.brightness : 0;
+    document.getElementById('slider-saturation').value = imgObj.saturation !== undefined ? imgObj.saturation : 1.0;
+    let sh = document.getElementById('slider-sharpness');
+    if (sh) sh.value = imgObj.sharpness !== undefined ? imgObj.sharpness : 0.0;
+    
+    shadowRemovalActive = !!imgObj.shadowRemoval;
+    let btnSr = document.getElementById('btn-shadow-removal');
+    if(btnSr) {
+        btnSr.innerText = `Shadow: ${shadowRemovalActive ? 'ON' : 'OFF'}`;
+        btnSr.classList.toggle('active', shadowRemovalActive);
+    }
+    setFilterMode(imgObj.filterMode || 'GRAYSCALE');
+    updateSlidersLive();
+
+    let hasLoadedValidCorners = false;
+    if (imgObj.corners && imgObj.corners.tl && imgObj.corners.tr && imgObj.corners.br && imgObj.corners.bl) { 
+        let isNormalized = true;
+        ['tl', 'tr', 'br', 'bl'].forEach(pt => {
+            if (imgObj.corners[pt] && (imgObj.corners[pt].x > 1.0 || imgObj.corners[pt].y > 1.0)) {
+                isNormalized = false;
+            }
+        });
+
+        let candidateCorners;
+        if (isNormalized) {
+            candidateCorners = {
+                tl: { x: imgObj.corners.tl.x * displayW, y: imgObj.corners.tl.y * displayH },
+                tr: { x: imgObj.corners.tr.x * displayW, y: imgObj.corners.tr.y * displayH },
+                br: { x: imgObj.corners.br.x * displayW, y: imgObj.corners.br.y * displayH },
+                bl: { x: imgObj.corners.bl.x * displayW, y: imgObj.corners.bl.y * displayH }
+            };
+        } else {
+            candidateCorners = JSON.parse(JSON.stringify(imgObj.corners));
+            if (imgObj.cornersDisplayDim && (imgObj.cornersDisplayDim.w !== displayW || imgObj.cornersDisplayDim.h !== displayH)) {
+                let ratioW = displayW / imgObj.cornersDisplayDim.w;
+                let ratioH = displayH / imgObj.cornersDisplayDim.h;
+                ['tl', 'tr', 'br', 'bl'].forEach(pt => {
+                    candidateCorners[pt].x = Math.round(candidateCorners[pt].x * ratioW);
+                    candidateCorners[pt].y = Math.round(candidateCorners[pt].y * ratioH);
+                });
+            }
+        }
+        if (isValidCornerQuad(candidateCorners)) {
+            corners = candidateCorners;
+            clampCornersToCanvas(displayW, displayH); 
+            hasLoadedValidCorners = true;
+        }
+    }
+    
+    if (!hasLoadedValidCorners) { 
+        initPointersStandard(displayW, displayH); 
+    }
+    
+    updatePointerDOM(); 
+    scheduleLiveTransform(100);
+}
+
+function initPointersStandard(w, h) {
+    let targetW = (typeof w === 'number' && w > 10) ? w : 400;
+    let targetH = (typeof h === 'number' && h > 10) ? h : 400;
+    corners = {
+        tl: { x: 0, y: 0 }, 
+        tr: { x: targetW, y: 0 }, 
+        br: { x: targetW, y: targetH }, 
+        bl: { x: 0, y: targetH }
+    };
+}
+
+function clampCornersToCanvas(w, h) {
+    let pts = ['tl', 'tr', 'br', 'bl']; 
+    let invalid = !corners || pts.some(pt => !corners[pt] || !isFinite(corners[pt].x) || !isFinite(corners[pt].y)) || !isValidCornerQuad(corners);
+    if (invalid) { 
+        initPointersStandard(w, h); 
+        return; 
+    }
+    pts.forEach(pt => { 
+        corners[pt].x = Math.max(0, Math.min(corners[pt].x, w)); 
+        corners[pt].y = Math.max(0, Math.min(corners[pt].y, h)); 
+    });
+}
+
+function updatePointerDOM() {
+    let canvasSrc = document.getElementById('canvas-src'); 
+    if (!canvasSrc) return;
+    let displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
+    let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
+    if (displayW && displayH) {
+        clampCornersToCanvas(displayW, displayH);
+    }
+    if (!corners || !isValidCornerQuad(corners)) {
+        initPointersStandard(displayW || 400, displayH || 400);
+    }
+    ['tl', 'tr', 'br', 'bl'].forEach(pt => { 
+        let el = document.getElementById('pt-' + pt); 
+        if (el && corners[pt]) {
+            el.style.left = corners[pt].x + 'px'; 
+            el.style.top = corners[pt].y + 'px'; 
+            el.style.display = 'block'; 
+        }
+    });
+    let polygon = document.getElementById('crop-polygon');
+    if (polygon && corners && corners.tl && corners.tr && corners.br && corners.bl) {
+        polygon.setAttribute('points', `${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`);
+    }
+    if(imageArray[activeIndex]) {
+        if (displayW > 0 && displayH > 0 && corners && isValidCornerQuad(corners)) {
+            imageArray[activeIndex].corners = {
+                tl: { x: corners.tl.x / displayW, y: corners.tl.y / displayH },
+                tr: { x: corners.tr.x / displayW, y: corners.tr.y / displayH },
+                br: { x: corners.br.x / displayW, y: corners.br.y / displayH },
+                bl: { x: corners.bl.x / displayW, y: corners.bl.y / displayH }
+            };
+            imageArray[activeIndex].cornersDisplayDim = { w: displayW, h: displayH };
+        }
+    }
+}
+
+// Dragging corner handles with precision offsets and zoom compensation
+let dragStartCorner = { x: 0, y: 0 };
+let dragStartMouse = { x: 0, y: 0 };
+
+(function initDragEvents() {
+    ['pt-tl', 'pt-tr', 'pt-br', 'pt-bl'].forEach(id => {
+        let el = document.getElementById(id); 
+        if (!el) return;
+        const start = (e) => { 
+            e.preventDefault(); 
+            e.stopPropagation();
+            activeHandle = id.replace('pt-', ''); 
+            el.classList.add('active');
+            let clientX = e.touches ? e.touches[0].clientX : e.clientX; 
+            let clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            dragStartMouse = { x: clientX, y: clientY };
+            dragStartCorner = { x: corners[activeHandle].x, y: corners[activeHandle].y };
+        };
+        el.addEventListener('mousedown', start); 
+        el.addEventListener('touchstart', start, {passive: false});
+    });
+    
+    const move = (e) => {
+        if (!activeHandle) return;
+        let canvasSrc = document.getElementById('canvas-src');
+        if (!canvasSrc) return;
+        let clientX = e.touches ? e.touches[0].clientX : e.clientX; 
+        let clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        let currentZoom = (typeof zoomSrc === 'number' && zoomSrc > 0) ? zoomSrc : 1.0;
+        let dx = (clientX - dragStartMouse.x) / currentZoom;
+        let dy = (clientY - dragStartMouse.y) / currentZoom;
+        
+        let displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
+        let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
+        let newX = Math.max(0, Math.min(dragStartCorner.x + dx, displayW)); 
+        let newY = Math.max(0, Math.min(dragStartCorner.y + dy, displayH)); 
+        corners[activeHandle] = { x: newX, y: newY }; 
+        updatePointerDOM(); 
+        scheduleLiveTransform(40);
+    };
+    
+    const end = () => { 
+        if(activeHandle) { 
+            let el = document.getElementById('pt-' + activeHandle);
+            if (el) el.classList.remove('active');
+            activeHandle = null; 
+            if(activeIndex !== -1) scheduleLiveTransform(30); 
+            scheduleStudioDBSave();
+        } 
+    };
+    
+    window.addEventListener('mousemove', move); 
+    window.addEventListener('touchmove', move, {passive: false}); 
+    window.addEventListener('mouseup', end); 
+    window.addEventListener('touchend', end);
+})();
+
+function rotateActiveImage() { 
+    if(activeIndex === -1) return; 
+    imageArray[activeIndex].rotation = parseInt(document.getElementById('control-rotation').value, 10); 
+    imageArray[activeIndex].corners = null; 
+    setActiveImage(activeIndex); 
+    scheduleStudioDBSave();
+}
+
+function updateSlidersLive() {
+    document.getElementById('val-contrast').innerText = document.getElementById('slider-contrast').value; 
+    document.getElementById('val-brightness').innerText = document.getElementById('slider-brightness').value; 
+    document.getElementById('val-saturation').innerText = document.getElementById('slider-saturation').value;
+    let sh = document.getElementById('slider-sharpness');
+    if(sh) document.getElementById('val-sharpness').innerText = sh.value;
+    if (activeIndex !== -1 && imageArray[activeIndex]) {
+        let curr = imageArray[activeIndex];
+        curr.contrast = parseFloat(document.getElementById('slider-contrast').value);
+        curr.brightness = parseInt(document.getElementById('slider-brightness').value, 10);
+        curr.saturation = parseFloat(document.getElementById('slider-saturation').value);
+        if (sh) curr.sharpness = parseFloat(sh.value);
+    }
+    if (activeIndex !== -1) scheduleLiveTransform(50);
+    scheduleStudioDBSave();
+}
+
+function setFilterMode(mode) { 
+    filterMode = mode; 
+    let btnThreshold = document.getElementById('btn-effect-threshold');
+    if (btnThreshold) btnThreshold.classList.toggle('active', mode === 'THRESHOLD'); 
+    let btnGrayscale = document.getElementById('btn-effect-grayscale');
+    if (btnGrayscale) btnGrayscale.classList.toggle('active', mode === 'GRAYSCALE'); 
+    let btnColor = document.getElementById('btn-effect-color');
+    if (btnColor) btnColor.classList.toggle('active', mode === 'COLOR'); 
+    let btnEnhance = document.getElementById('btn-effect-enhance');
+    if (btnEnhance) btnEnhance.classList.toggle('active', mode === 'ENHANCE');
+    if (activeIndex !== -1 && imageArray[activeIndex]) {
+        imageArray[activeIndex].filterMode = mode;
+    }
+    if (activeIndex !== -1) scheduleLiveTransform(20); 
+    scheduleStudioDBSave();
+}
+
+function toggleShadowRemoval() {
+    shadowRemovalActive = !shadowRemovalActive;
+    let btn = document.getElementById('btn-shadow-removal');
+    if(btn) {
+        btn.innerText = `Shadow: ${shadowRemovalActive ? 'ON' : 'OFF'}`;
+        btn.classList.toggle('active', shadowRemovalActive);
+    }
+    if (activeIndex !== -1 && imageArray[activeIndex]) {
+        imageArray[activeIndex].shadowRemoval = shadowRemovalActive;
+    }
+    if(activeIndex !== -1) scheduleLiveTransform(20);
+    scheduleStudioDBSave();
+}
+
+
+
+/**
+ * CORE IMAGE PROCESSING WITH MEMORY LEAK PREVENTION (OpenCV.js)
+ * Wraps all Mat allocations in try...finally blocks with explicit .delete() calls.
+ */
+function processImageTransform() {
+    if (activeIndex === -1) return; 
+    if (typeof cv === 'undefined' || !cv.Mat) { 
+        whenOpenCvReady(processImageTransform); 
+        return; 
+    }
+    
+    let baseSrc = cv.imread('canvas-hidden'); 
+    let canvasSrc = document.getElementById('canvas-src');
+    let displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width; 
+    let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
+    let scaleX = baseSrc.cols / displayW; 
+    let scaleY = baseSrc.rows / displayH;
+    
+    let srcPts = cv.matFromArray(4, 1, cv.CV_32FC2, [
+        corners.tl.x * scaleX, corners.tl.y * scaleY, 
+        corners.tr.x * scaleX, corners.tr.y * scaleY, 
+        corners.br.x * scaleX, corners.br.y * scaleY, 
+        corners.bl.x * scaleX, corners.bl.y * scaleY
+    ]);
+    
+    let widthTop = Math.sqrt(Math.pow((corners.tr.x - corners.tl.x)*scaleX, 2) + Math.pow((corners.tr.y - corners.tl.y)*scaleY, 2));
+    let widthBottom = Math.sqrt(Math.pow((corners.br.x - corners.bl.x)*scaleX, 2) + Math.pow((corners.br.y - corners.bl.y)*scaleY, 2));
+    let heightLeft = Math.sqrt(Math.pow((corners.bl.x - corners.tl.x)*scaleX, 2) + Math.pow((corners.bl.y - corners.tl.y)*scaleY, 2));
+    let heightRight = Math.sqrt(Math.pow((corners.br.x - corners.tr.x)*scaleX, 2) + Math.pow((corners.br.y - corners.tr.y)*scaleY, 2));
+    
+    let dynamicWidth = Math.max(widthTop, widthBottom); 
+    let dynamicHeight = Math.max(heightLeft, heightRight);
+    if(dynamicWidth < 100) dynamicWidth = 600; 
+    if(dynamicHeight < 100) dynamicHeight = 400;
+    
+    let dstPts = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, dynamicWidth, 0, dynamicWidth, dynamicHeight, 0, dynamicHeight]);
+    let M_trans = cv.getPerspectiveTransform(srcPts, dstPts); 
+    
+    let transformed = new cv.Mat();
+    let finalMat = new cv.Mat();
+
+    try {
+        cv.warpPerspective(baseSrc, transformed, M_trans, new cv.Size(dynamicWidth, dynamicHeight));
+        
+        let alpha = parseFloat(document.getElementById('slider-contrast').value); 
+        let beta = parseInt(document.getElementById('slider-brightness').value, 10);
+        let sat = parseFloat(document.getElementById('slider-saturation').value);
+        let sharpness = parseFloat(document.getElementById('slider-sharpness') ? document.getElementById('slider-sharpness').value : 0.0);
+
+        if (filterMode === 'COLOR' || filterMode === 'ENHANCE') {
+            let colorProcessed = new cv.Mat();
+            if(filterMode === 'ENHANCE') {
+                // Histogram equalization on YCrCb for color enhancement
+                let ycrcb = new cv.Mat();
+                cv.cvtColor(transformed, ycrcb, cv.COLOR_RGBA2RGB);
+                cv.cvtColor(ycrcb, ycrcb, cv.COLOR_RGB2YCrCb);
+                let channels = new cv.MatVector();
+                cv.split(ycrcb, channels);
+                let yChannel = channels.get(0);
+                cv.equalizeHist(yChannel, yChannel);
+                cv.merge(channels, ycrcb);
+                cv.cvtColor(ycrcb, colorProcessed, cv.COLOR_YCrCb2RGB);
+                cv.cvtColor(colorProcessed, colorProcessed, cv.COLOR_RGB2RGBA);
+                ycrcb.delete(); channels.delete(); yChannel.delete();
+            } else {
+                transformed.copyTo(colorProcessed);
+            }
+
+            if(sat !== 1.0) {
+                let hsv = new cv.Mat();
+                cv.cvtColor(colorProcessed, hsv, cv.COLOR_RGBA2RGB);
+                cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
+                let channels = new cv.MatVector();
+                cv.split(hsv, channels);
+                let s = channels.get(1);
+                s.convertTo(s, -1, sat, 0);
+                cv.merge(channels, hsv);
+                let tempRgb = new cv.Mat();
+                cv.cvtColor(hsv, tempRgb, cv.COLOR_HSV2RGB);
+                cv.cvtColor(tempRgb, colorProcessed, cv.COLOR_RGB2RGBA);
+                hsv.delete(); channels.delete(); s.delete(); tempRgb.delete();
+            }
+
+            colorProcessed.convertTo(finalMat, -1, alpha, beta);
+            colorProcessed.delete();
+        } 
+        else {
+            // Grayscale or Threshold (Document Scanner Mode)
+            let outGray = new cv.Mat(); 
+            cv.cvtColor(transformed, outGray, cv.COLOR_RGBA2GRAY);
+
+            let bleachedGray = new cv.Mat();
+            if (shadowRemovalActive) {
+                let bgEstimate = new cv.Mat(); 
+                let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(51, 51));
+                cv.morphologyEx(outGray, bgEstimate, cv.MORPH_DILATE, bgKernel); 
+                cv.GaussianBlur(bgEstimate, bgEstimate, new cv.Size(51, 51), 0, 0);
+                let divided = new cv.Mat(); 
+                cv.divide(outGray, bgEstimate, divided, 255, -1);
+                divided.convertTo(bleachedGray, -1, alpha, beta);
+                bgEstimate.delete(); bgKernel.delete(); divided.delete();
+            } else {
+                outGray.convertTo(bleachedGray, -1, alpha, beta);
+            }
+            
+            if (filterMode === 'THRESHOLD') { 
+                let thresh = new cv.Mat();
+                cv.threshold(bleachedGray, thresh, 175, 255, cv.THRESH_BINARY);
+                cv.cvtColor(thresh, finalMat, cv.COLOR_GRAY2RGBA);
+                thresh.delete();
+            } else { 
+                // GRAYSCALE / DOC SCANNER
+                cv.cvtColor(bleachedGray, finalMat, cv.COLOR_GRAY2RGBA);
+            }
+            outGray.delete(); 
+            bleachedGray.delete();
+        }
+
+        // Apply Unsharp Mask if sharpness > 0
+        if (sharpness > 0) {
+            let blurredImage = new cv.Mat();
+            cv.GaussianBlur(finalMat, blurredImage, new cv.Size(0, 0), 3);
+            cv.addWeighted(finalMat, 1.0 + sharpness, blurredImage, -sharpness, 0, finalMat);
+            blurredImage.delete();
+        }
+
+        let canvasDst = document.getElementById('canvas-dst'); 
+        tempCurrentCroppedCanvas = document.createElement('canvas'); 
+        tempCurrentCroppedCanvas.width = finalMat.cols; 
+        tempCurrentCroppedCanvas.height = finalMat.rows;
+        let tempCtx = tempCurrentCroppedCanvas.getContext('2d');
+        tempCtx.imageSmoothingEnabled = true;
+        tempCtx.imageSmoothingQuality = 'high';
+        cv.imshow(tempCurrentCroppedCanvas, finalMat);
+        
+        if (currentMode === 'DOC') { 
+            if (canvasDst) {
+                canvasDst.style.display = 'block';
+                canvasDst.width = finalMat.cols;
+                canvasDst.height = finalMat.rows;
+                let viewportDst = document.getElementById('viewport-dst');
+                let vpDstW = viewportDst && viewportDst.clientWidth > 100 ? viewportDst.clientWidth : 500;
+                let vpDstH = viewportDst && viewportDst.clientHeight > 100 ? viewportDst.clientHeight : 500;
+                let dstScale = Math.min(1.0, (vpDstW - 32) / finalMat.cols, (vpDstH - 32) / finalMat.rows);
+                let dstDisplayW = Math.max(150, Math.round(finalMat.cols * dstScale));
+                let dstDisplayH = Math.max(150, Math.round(finalMat.rows * dstScale));
+                canvasDst.style.width = dstDisplayW + 'px';
+                canvasDst.style.height = dstDisplayH + 'px';
+                let dstCtx = canvasDst.getContext('2d');
+                dstCtx.imageSmoothingEnabled = true;
+                dstCtx.imageSmoothingQuality = 'high';
+                cv.imshow('canvas-dst', finalMat);
+            }
+            let docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
+            if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
+            if (imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = tempCurrentCroppedCanvas; 
+        } else { 
+            let s2 = document.getElementById('screen2-title');
+            if (s2) s2.innerText = "ID Slots Preview"; 
+            drawIDPreviewComposite();
+        }
+
+        const btnSaveImg = document.getElementById('btn-save-img');
+        if (btnSaveImg) btnSaveImg.disabled = false;
+        const btnPrintDoc = document.getElementById('btn-print-doc');
+        if (btnPrintDoc) btnPrintDoc.disabled = false;
+        const btnDocSendTo = document.getElementById('btn-doc-send-to');
+        if (btnDocSendTo) btnDocSendTo.disabled = false;
+
+    } finally {
+        baseSrc.delete(); 
+        srcPts.delete(); 
+        dstPts.delete(); 
+        M_trans.delete(); 
+        transformed.delete(); 
+        finalMat.delete();
+    }
+}
+
+function drawIDPreviewComposite() {
+    if (currentMode !== 'ID') return; 
+    let canvasDst = document.getElementById('canvas-id-dst'); 
+    if (!canvasDst) return;
+
+    let orient = document.getElementById('control-id-orientation') ? document.getElementById('control-id-orientation').value : 'H';
+    let wBox = 800;
+    let hBox;
+    
+    if (orient === 'V') {
+        // Vertical ISO CR80 aspect ratio (53.98mm width × 85.6mm height)
+        hBox = Math.round(wBox * (85.6 / 53.98));
+    } else {
+        // Horizontal ISO CR80 aspect ratio (85.6mm width × 53.98mm height)
+        hBox = Math.round(wBox * (53.98 / 85.6));
+    }
+    
+    const headerSpace = 24;
+    const gap = 16;
+    const totalHeight = headerSpace + hBox + gap + headerSpace + hBox + 16;
+
+    // Save slot geometry for click-hit detection
+    idSlotGeometry.slot1 = { y: headerSpace, h: hBox, w: wBox };
+    idSlotGeometry.slot2 = { y: headerSpace + hBox + gap + headerSpace, h: hBox, w: wBox };
+
+    canvasDst.width = wBox;
+    canvasDst.height = totalHeight;
+
+    // Fit slots 1 and 2 inside canvas viewport so scrolling is not required
+    let viewportDst = document.getElementById('viewport-dst');
+    let vpDstW = viewportDst && viewportDst.clientWidth > 50 ? viewportDst.clientWidth : 500;
+    let vpDstH = viewportDst && viewportDst.clientHeight > 50 ? viewportDst.clientHeight : 500;
+
+    let availW = Math.max(100, vpDstW - 20);
+    let availH = Math.max(100, vpDstH - 20);
+
+    let fitScale = Math.min(availW / canvasDst.width, availH / canvasDst.height);
+    let displayW = Math.max(120, Math.round(canvasDst.width * fitScale));
+    let displayH = Math.max(120, Math.round(canvasDst.height * fitScale));
+
+    canvasDst.style.width = displayW + 'px';
+    canvasDst.style.height = displayH + 'px';
+
+    zoomDst = 1.0;
+    panDst = { x: 0, y: 0 };
+    updateContainerTransform('dst');
+
+    let ctx = canvasDst.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.fillStyle = "#ffffff"; 
+    ctx.fillRect(0, 0, canvasDst.width, canvasDst.height); 
+
+    // Target slot fallback
+    let currentTarget = activeSlot || (!idLeftCanvas ? 'left' : (!idRightCanvas ? 'right' : 'left'));
+
+    // Highlight the active assign buttons in sidebar
+    let btnLeft = document.getElementById('btn-assign-left');
+    let btnRight = document.getElementById('btn-assign-right');
+    if (btnLeft && btnRight) {
+        if (currentTarget === 'left') {
+            btnLeft.style.boxShadow = '0 0 0 2px #0284c7, 0 4px 12px rgba(2, 132, 199, 0.4)';
+            btnRight.style.boxShadow = '';
+        } else {
+            btnRight.style.boxShadow = '0 0 0 2px #b621fe, 0 4px 12px rgba(182, 33, 254, 0.4)';
+            btnLeft.style.boxShadow = '';
+        }
+    }
+
+    // Live cropped canvas of currently active image
+    let liveCanvas = tempCurrentCroppedCanvas || null;
+
+    // Show live preview in Slot 1 if target is 'left' and liveCanvas exists
+    let showLiveInSlot1 = (currentTarget === 'left' && liveCanvas !== null);
+    let slot1Source = showLiveInSlot1 ? liveCanvas : idLeftCanvas;
+
+    // Show live preview in Slot 2 if target is 'right' and liveCanvas exists
+    let showLiveInSlot2 = (currentTarget === 'right' && liveCanvas !== null);
+    let slot2Source = showLiveInSlot2 ? liveCanvas : idRightCanvas;
+
+    // ─── SLOT 1 (TOP) ───
+    const y1 = headerSpace;
+    const isSlot1Active = (currentTarget === 'left');
+    
+    ctx.fillStyle = isSlot1Active ? "#0284c7" : "#0f172a"; 
+    ctx.font = isSlot1Active ? "bold 13px Inter, sans-serif" : "600 13px Inter, sans-serif";
+    ctx.textAlign = "left";
+    let slot1Label = "Slot 1 (Front)";
+    if (showLiveInSlot1) {
+        slot1Label += " • LIVE PREVIEW";
+    } else if (idLeftCanvas) {
+        slot1Label += " • ASSIGNED ✓";
+    }
+    ctx.fillText(slot1Label, 8, y1 - 8);
+
+    if (slot1Source) { 
+        ctx.drawImage(slot1Source, 0, y1, wBox, hBox); 
+        if (showLiveInSlot1) {
+            ctx.strokeStyle = "#0284c7"; 
+            ctx.lineWidth = 4; 
+            ctx.strokeRect(0, y1, wBox, hBox); 
+            // Draw live badge
+            ctx.fillStyle = "#0284c7";
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(wBox - 116, y1 + 8, 108, 22, 6);
+            else ctx.rect(wBox - 116, y1 + 8, 108, 22);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 10px Inter, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("● LIVE PREVIEW", wBox - 62, y1 + 23);
+            ctx.textAlign = "left";
+        } else if (idLeftCanvas) {
+            ctx.strokeStyle = isSlot1Active ? "#0284c7" : "#10b981"; 
+            ctx.lineWidth = 3; 
+            ctx.strokeRect(0, y1, wBox, hBox); 
+            // Draw green check badge
+            ctx.fillStyle = "#10b981";
+            ctx.beginPath();
+            ctx.arc(wBox - 16, y1 + 16, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 11px Inter, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("✓", wBox - 16, y1 + 20);
+            ctx.textAlign = "left";
+        }
+    } else { 
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(0, y1, wBox, hBox);
+        ctx.strokeStyle = isSlot1Active ? "#0284c7" : "#cbd5e1"; 
+        ctx.lineWidth = isSlot1Active ? 3 : 2; 
+        ctx.strokeRect(0, y1, wBox, hBox); 
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#475569";
+        ctx.font = "bold 13px Inter, sans-serif";
+        ctx.fillText("Slot 1 (Front) — Empty", wBox / 2, y1 + (hBox / 2) - 6);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "12px Inter, sans-serif";
+        ctx.fillText("Select image & click 'Send to Slot 1'", wBox / 2, y1 + (hBox / 2) + 12);
+        ctx.textAlign = "left";
+    }
+
+    // ─── SLOT 2 (BOTTOM) ───
+    const y2 = y1 + hBox + gap + headerSpace;
+    const isSlot2Active = (currentTarget === 'right');
+
+    ctx.fillStyle = isSlot2Active ? "#b621fe" : "#0f172a"; 
+    ctx.font = isSlot2Active ? "bold 13px Inter, sans-serif" : "600 13px Inter, sans-serif";
+    ctx.textAlign = "left";
+    let slot2Label = "Slot 2 (Back)";
+    if (showLiveInSlot2) {
+        slot2Label += " • LIVE PREVIEW";
+    } else if (idRightCanvas) {
+        slot2Label += " • ASSIGNED ✓";
+    }
+    ctx.fillText(slot2Label, 8, y2 - 8);
+
+    if (slot2Source) { 
+        ctx.drawImage(slot2Source, 0, y2, wBox, hBox); 
+        if (showLiveInSlot2) {
+            ctx.strokeStyle = "#b621fe"; 
+            ctx.lineWidth = 4; 
+            ctx.strokeRect(0, y2, wBox, hBox); 
+            // Draw live badge
+            ctx.fillStyle = "#b621fe";
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(wBox - 116, y2 + 8, 108, 22, 6);
+            else ctx.rect(wBox - 116, y2 + 8, 108, 22);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 10px Inter, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("● LIVE PREVIEW", wBox - 62, y2 + 23);
+            ctx.textAlign = "left";
+        } else if (idRightCanvas) {
+            ctx.strokeStyle = isSlot2Active ? "#b621fe" : "#10b981"; 
+            ctx.lineWidth = 3; 
+            ctx.strokeRect(0, y2, wBox, hBox); 
+            // Draw green check badge
+            ctx.fillStyle = "#10b981";
+            ctx.beginPath();
+            ctx.arc(wBox - 16, y2 + 16, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 11px Inter, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("✓", wBox - 16, y2 + 20);
+            ctx.textAlign = "left";
+        }
+    } else { 
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(0, y2, wBox, hBox);
+        ctx.strokeStyle = isSlot2Active ? "#b621fe" : "#cbd5e1"; 
+        ctx.lineWidth = isSlot2Active ? 3 : 2; 
+        ctx.strokeRect(0, y2, wBox, hBox); 
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#475569";
+        ctx.font = "bold 13px Inter, sans-serif";
+        ctx.fillText("Slot 2 (Back) — Empty", wBox / 2, y2 + (hBox / 2) - 6);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "12px Inter, sans-serif";
+        ctx.fillText("Select image & click 'Send to Slot 2'", wBox / 2, y2 + (hBox / 2) + 12);
+        ctx.textAlign = "left";
+    }
+}
+
+function saveCurrentPairToBucket() {
+    if (!idLeftCanvas && !idRightCanvas) { 
+        alert("Load content into slots first before saving!"); 
+        return; 
+    }
+    let savedLeft = null; 
+    if(idLeftCanvas) { 
+        savedLeft = document.createElement('canvas'); 
+        savedLeft.width = idLeftCanvas.width; 
+        savedLeft.height = idLeftCanvas.height; 
+        savedLeft.getContext('2d').drawImage(idLeftCanvas, 0, 0); 
+    }
+    let savedRight = null; 
+    if(idRightCanvas) { 
+        savedRight = document.createElement('canvas'); 
+        savedRight.width = idRightCanvas.width; 
+        savedRight.height = idRightCanvas.height; 
+        savedRight.getContext('2d').drawImage(idRightCanvas, 0, 0); 
+    }
+    bucketPairs.push({ id: Date.now() + Math.random(), left: savedLeft, right: savedRight }); 
+    activeBucketIdx = bucketPairs.length - 1; 
+    rebuildBucketDOM();
+    saveStudioToDB('ID');
+}
+
+function rebuildBucketDOM() {
+    let row = document.getElementById('bucket-item-row'); 
+    row.innerHTML = '';
+    let countEl = document.getElementById('bucket-count');
+    if (countEl) countEl.innerText = `${bucketPairs.length} Sets`;
+
+    if(bucketPairs.length === 0) { 
+        row.innerHTML = '<span style="color: var(--text-muted); font-size: 13px;">No layout bundles saved yet.</span>'; 
+        activeBucketIdx = -1; 
+        return; 
+    }
+    bucketPairs.forEach((pair, index) => {
+        let card = document.createElement('div'); 
+        card.className = `bucket-pair-card ${index === activeBucketIdx ? 'selected' : ''}`; 
+        card.onclick = () => loadBucketPairToWorkspace(index);
+        
+        let del = document.createElement('button'); 
+        del.className = 'bucket-pair-delete'; 
+        del.innerHTML = '&times;';
+        del.onclick = (e) => { 
+            e.stopPropagation(); 
+            bucketPairs.splice(index, 1); 
+            if(activeBucketIdx >= bucketPairs.length) activeBucketIdx = bucketPairs.length - 1; 
+            if(activeBucketIdx !== -1) { 
+                loadBucketPairToWorkspace(activeBucketIdx); 
+            } else { 
+                idLeftCanvas = null; 
+                idRightCanvas = null; 
+                tempCurrentCroppedCanvas = null; 
+                drawIDPreviewComposite(); 
+            } 
+            rebuildBucketDOM(); 
+            saveStudioToDB('ID');
+        };
+        
+        let slotL = document.createElement('div'); 
+        slotL.className = 'bucket-mini-slot'; 
+        if(pair.left) { 
+            let imgL = document.createElement('img'); 
+            imgL.src = pair.left.toDataURL('image/jpeg', 0.4); 
+            slotL.appendChild(imgL); 
+        } else { 
+            slotL.innerText = 'Empty'; 
+        }
+        
+        let slotR = document.createElement('div'); 
+        slotR.className = 'bucket-mini-slot'; 
+        if(pair.right) { 
+            let imgR = document.createElement('img'); 
+            imgR.src = pair.right.toDataURL('image/jpeg', 0.4); 
+            slotR.appendChild(imgR); 
+        } else { 
+            slotR.innerText = 'Empty'; 
+        }
+        
+        let lbl = document.createElement('div'); 
+        lbl.className = 'bucket-label'; 
+        lbl.innerText = `Set #${index + 1}`; 
+        
+        card.appendChild(del); 
+        card.appendChild(slotL); 
+        card.appendChild(slotR); 
+        card.appendChild(lbl); 
+        row.appendChild(card);
+    });
+}
+
+function loadBucketPairToWorkspace(index) {
+    if(index < 0 || index >= bucketPairs.length) return;
+    activeBucketIdx = index; 
+    let pair = bucketPairs[index];
+    
+    if(pair.left) { 
+        idLeftCanvas = document.createElement('canvas'); 
+        idLeftCanvas.width = pair.left.width; 
+        idLeftCanvas.height = pair.left.height; 
+        idLeftCanvas.getContext('2d').drawImage(pair.left, 0, 0); 
+    } else { 
+        idLeftCanvas = null; 
+    }
+    
+    if(pair.right) { 
+        idRightCanvas = document.createElement('canvas'); 
+        idRightCanvas.width = pair.right.width; 
+        idRightCanvas.height = pair.right.height; 
+        idRightCanvas.getContext('2d').drawImage(pair.right, 0, 0); 
+    } else { 
+        idRightCanvas = null; 
+    }
+    
+    document.getElementById('screen2-title').innerText = "ID Composite Studio View Slots"; 
+    rebuildBucketDOM(); 
+    drawIDPreviewComposite();
+}
+
+function printScannedDocument() { 
+    let activeCanvas = getOrGenerateCroppedCanvas();
+    if (!activeCanvas) { 
+        alert("Please load or select an image first!"); 
+        return; 
+    } 
+    openDocPrintPreview(); 
+}
+
+function openDocPrintPreview() {
+    let activeCanvas = getOrGenerateCroppedCanvas();
+    if (!activeCanvas) return;
+    let modal = document.getElementById('doc-print-modal'); 
+    let img = document.getElementById('doc-print-img'); 
+    img.src = activeCanvas.toDataURL('image/jpeg', 1.0);
+    docPrintState = { x: 0, y: 0, scale: 1, dragging: false, startX: 0, startY: 0, baseX: 0, baseY: 0 }; 
+    document.getElementById('doc-print-scale').value = 100; 
+    document.documentElement.classList.add('print-modal-open');
+    document.body.classList.add('print-modal-open');
+    modal.classList.add('active'); 
+    modal.setAttribute('aria-hidden', 'false'); 
+    const stage = modal.querySelector('.doc-print-stage');
+    if (stage) stage.scrollTop = 0;
+    initDocPrintDrag();
+    updateDocPrintPreview();
+}
+
+function updateDocPrintPreview() {
+    let img = document.getElementById('doc-print-img'); 
+    if (!img) return;
+    docPrintState.scale = parseInt(document.getElementById('doc-print-scale').value, 10) / 100; 
+    img.style.width = (docPrintState.scale * 100) + '%'; 
+    img.style.left = docPrintState.x + 'px'; 
+    img.style.top = docPrintState.y + 'px';
+}
+
+function closeDocPrintPreview() { 
+    let modal = document.getElementById('doc-print-modal'); 
+    if (modal) {
+        modal.classList.remove('active'); 
+        modal.setAttribute('aria-hidden', 'true'); 
+    }
+    const passportModal = document.getElementById('passport-print-modal');
+    if (!passportModal || !passportModal.classList.contains('active')) {
+        document.documentElement.classList.remove('print-modal-open');
+        document.body.classList.remove('print-modal-open');
+    }
+}
+
+async function confirmDocPrintPreview() {
+    let printArea = document.getElementById('print-area'); 
+    let img = document.getElementById('doc-print-img'); 
+    if (!printArea || !img) return;
+    printArea.innerHTML = '';
+    
+    let wrapper = document.createElement('div'); 
+    wrapper.className = 'print-doc-stage'; 
+    let printImg = document.createElement('img'); 
+    printImg.src = img.src; 
+    printImg.className = 'print-doc-draggable';
+    printImg.style.width = (docPrintState.scale * 210) + 'mm'; 
+    printImg.style.left = (docPrintState.x * 0.264583) + 'mm'; 
+    printImg.style.top = (docPrintState.y * 0.264583) + 'mm';
+    
+    wrapper.appendChild(printImg); 
+    printArea.appendChild(wrapper); 
+    closeDocPrintPreview(); 
+
+    if (printImg.decode) {
+        await printImg.decode().catch(() => {});
+    }
+    await new Promise(resolve => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                setTimeout(resolve, 150);
+            });
+        });
+    });
+
+    window.print();
+}
+
+/**
+ * ID CARD PRINTING WITH ISO CR80 DIMENSIONS, CORNER RADIUS, AND BATCH GRID
+ * Ensures images are fully decoded and painted before opening the browser print dialog.
+ */
+async function printIDCards(isSingle) {
+    if (isSingle && !idLeftCanvas && !idRightCanvas) { 
+        alert("No card assigned inside slots!"); 
+        return; 
+    }
+    if (!isSingle && (!idLeftCanvas || !idRightCanvas)) { 
+        alert("Both left and right slots must be assigned for side-by-side printing!"); 
+        return; 
+    }
+    
+    let printArea = document.getElementById('print-area'); 
+    if (!printArea) {
+        printArea = document.createElement('div');
+        printArea.id = 'print-area';
+        document.body.appendChild(printArea);
+    }
+    printArea.innerHTML = '';
+    
+    let orient = document.getElementById('control-id-orientation') ? document.getElementById('control-id-orientation').value : 'H';
+    let includeCrop = document.getElementById('check-crop-marks') ? document.getElementById('check-crop-marks').checked : true;
+    let cardClass = orient === 'V' ? 'print-card vertical' : 'print-card';
+    if(includeCrop) cardClass += ' print-card-trimmed';
+
+    let imgsToLoad = [];
+
+    if (isSingle) {
+        let activeCanvas = idLeftCanvas ? idLeftCanvas : idRightCanvas; 
+        let img = document.createElement('img'); 
+        img.className = cardClass;
+        img.src = activeCanvas.toDataURL('image/png'); 
+        imgsToLoad.push(img);
+        
+        let wrapper = document.createElement('div'); 
+        wrapper.className = 'print-center' + (orient === 'V' ? ' vertical' : ''); 
+        wrapper.appendChild(img); 
+        printArea.appendChild(wrapper);
+    } else {
+        let imgL = document.createElement('img'); 
+        imgL.className = cardClass;
+        imgL.src = idLeftCanvas.toDataURL('image/png'); 
+        imgsToLoad.push(imgL);
+        
+        let imgR = document.createElement('img'); 
+        imgR.className = cardClass;
+        imgR.src = idRightCanvas.toDataURL('image/png'); 
+        imgsToLoad.push(imgR);
+        
+        let wrapper = document.createElement('div'); 
+        wrapper.className = 'print-container' + (orient === 'V' ? ' vertical' : ''); 
+        wrapper.appendChild(imgL); 
+        wrapper.appendChild(imgR); 
+        printArea.appendChild(wrapper);
+    }
+
+    // Await full image decoding so pixels are ready on the first print trigger
+    await Promise.all(imgsToLoad.map(img => {
+        if (img.decode) {
+            return img.decode().catch(() => new Promise(res => {
+                if (img.complete) return res();
+                img.onload = res;
+                img.onerror = res;
+            }));
+        }
+        return new Promise(res => {
+            if (img.complete) return res();
+            img.onload = res;
+            img.onerror = res;
+        });
+    }));
+
+    // Double frame wait + timeout to ensure compositor commits raster before print dialog snapshots
+    await new Promise(resolve => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                setTimeout(resolve, 150);
+            });
+        });
+    });
+
+    window.print();
+}
+
+function processAllImages() {
+    if (imageArray.length === 0) return; 
+    saveCurrentActiveImageState();
+
+    // Get current master adjustment settings from UI controls
+    let sc = document.getElementById('slider-contrast');
+    let sb = document.getElementById('slider-brightness');
+    let ss = document.getElementById('slider-saturation');
+    let sh = document.getElementById('slider-sharpness');
+    let rot = document.getElementById('control-rotation');
+
+    let masterContrast = sc ? parseFloat(sc.value) : 1.0;
+    let masterBrightness = sb ? parseInt(sb.value, 10) : 0;
+    let masterSaturation = ss ? parseFloat(ss.value) : 1.0;
+    let masterSharpness = sh ? parseFloat(sh.value) : 0.0;
+    let masterShadowRemoval = shadowRemovalActive;
+    let masterFilterMode = filterMode || 'GRAYSCALE';
+    let masterRotation = rot ? parseInt(rot.value, 10) : 0;
+
+    // Apply adjustments to all pages
+    imageArray.forEach(imgObj => {
+        imgObj.contrast = masterContrast;
+        imgObj.brightness = masterBrightness;
+        imgObj.saturation = masterSaturation;
+        imgObj.sharpness = masterSharpness;
+        imgObj.shadowRemoval = masterShadowRemoval;
+        imgObj.filterMode = masterFilterMode;
+        imgObj.rotation = masterRotation;
+    });
+
+    let indexBackup = activeIndex !== -1 ? activeIndex : 0;
+    let btnOpt = document.getElementById('btn-optimize-all');
+    let originalText = btnOpt ? btnOpt.innerText : 'Batch Optimize All Pages';
+
+    if (btnOpt) {
+        btnOpt.disabled = true;
+    }
+
+    let chainProcess = (idx) => {
+        if (idx >= imageArray.length) { 
+            setActiveImage(indexBackup); 
+            if (btnOpt) {
+                btnOpt.disabled = false;
+                btnOpt.innerText = originalText;
+            }
+            alert(`✅ Batch optimization completed! Applied settings to all ${imageArray.length} page(s).`);
+            return; 
+        }
+
+        if (btnOpt) {
+            btnOpt.innerText = `Processing (${idx + 1}/${imageArray.length})...`;
+        }
+
+        setActiveImage(idx); 
+        setTimeout(() => { 
+            processImageTransform(); 
+            setTimeout(() => { 
+                chainProcess(idx + 1); 
+            }, 80); 
+        }, 80);
+    };
+    chainProcess(0);
+}
+
+function initDocPrintDrag() {
+    let img = document.getElementById('doc-print-img'); 
+    if (!img || img.dataset.dragReady === '1') return; 
+    img.dataset.dragReady = '1';
+    
+    const start = (e) => { 
+        e.preventDefault(); 
+        let p = e.touches ? e.touches[0] : e; 
+        docPrintState.dragging = true; 
+        docPrintState.startX = p.clientX; 
+        docPrintState.startY = p.clientY; 
+        docPrintState.baseX = docPrintState.x; 
+        docPrintState.baseY = docPrintState.y; 
+    };
+    
+    const move = (e) => { 
+        if (!docPrintState.dragging) return; 
+        let p = e.touches ? e.touches[0] : e; 
+        docPrintState.x = docPrintState.baseX + (p.clientX - docPrintState.startX); 
+        docPrintState.y = docPrintState.baseY + (p.clientY - docPrintState.startY); 
+        updateDocPrintPreview(); 
+    };
+    
+    const end = () => { 
+        docPrintState.dragging = false; 
+    };
+    
+    img.addEventListener('mousedown', start); 
+    img.addEventListener('touchstart', start, {passive:false}); 
+    window.addEventListener('mousemove', move); 
+    window.addEventListener('touchmove', move, {passive:false}); 
+    window.addEventListener('mouseup', end); 
+    window.addEventListener('touchend', end);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            const modal = document.getElementById('doc-print-modal');
+            if (modal && modal.classList.contains('active')) {
+                closeDocPrintPreview();
+            }
+        }
+    });
+}
+
+window.addEventListener('load', initDocPrintDrag);
+
+// Universal Image Download Filename Modal state and handlers
+let pendingDownloadDataUrl = null;
+let pendingDownloadBlob = null;
+let pendingDownloadDefaultExt = 'jpg';
+
+function onDownloadExtChange(newExt) {
+    pendingDownloadDefaultExt = (newExt || 'jpg').replace(/^\./, '').toLowerCase();
+}
+
+function triggerDownloadWithFilenameModal(dataUrl, defaultName, ext = 'jpg', dimText = '', estSizeText = '', blob = null) {
+    if (!dataUrl && !blob) return;
+    pendingDownloadDataUrl = dataUrl || '';
+    pendingDownloadBlob = blob || null;
+    pendingDownloadDefaultExt = ext.replace(/^\./, '').toLowerCase();
+
+    let modal = document.getElementById('dl-filename-modal');
+    let input = document.getElementById('dlModalFilenameInput');
+    let extSelect = document.getElementById('dlModalExtSelect');
+    let dimEl = document.getElementById('dlModalDim');
+    let sizeEl = document.getElementById('dlModalEstSize');
+
+    if (extSelect) {
+        // Find matching option or set value
+        let match = Array.from(extSelect.options).find(o => o.value === pendingDownloadDefaultExt || (pendingDownloadDefaultExt === 'jpeg' && o.value === 'jpg'));
+        if (match) {
+            extSelect.value = match.value;
+            pendingDownloadDefaultExt = match.value;
+        } else {
+            extSelect.value = 'jpg';
+            pendingDownloadDefaultExt = 'jpg';
+        }
+    }
+    if (input) {
+        input.value = defaultName ? defaultName.replace(/\.[a-zA-Z0-9]+$/, '') : `Image_Export_${Date.now()}`;
+    }
+    if (dimEl) dimEl.textContent = dimText ? `Dimensions: ${dimText}` : '';
+    if (sizeEl) sizeEl.textContent = estSizeText ? `Size: ${estSizeText}` : '';
+
+    if (modal) {
+        modal.style.display = 'flex';
+        modal.setAttribute('aria-hidden', 'false');
+        setTimeout(() => {
+            if (input) {
+                input.focus();
+                input.select();
+            }
+        }, 50);
+    } else {
+        // Fallback if modal DOM element not found
+        let link = document.createElement('a');
+        link.download = `${defaultName}.${pendingDownloadDefaultExt}`;
+        if (pendingDownloadBlob) {
+            const objUrl = URL.createObjectURL(pendingDownloadBlob);
+            link.href = objUrl;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+        } else {
+            link.href = dataUrl;
+            link.click();
+        }
+    }
+}
+
+function closeDownloadFilenameModal() {
+    let modal = document.getElementById('dl-filename-modal');
+    if (modal) {
+        modal.style.display = 'none';
+        modal.setAttribute('aria-hidden', 'true');
+    }
+    pendingDownloadDataUrl = null;
+    pendingDownloadBlob = null;
+}
+
+async function confirmDownloadFilenameModal() {
+    if (!pendingDownloadDataUrl && !pendingDownloadBlob) {
+        closeDownloadFilenameModal();
+        return;
+    }
+    let input = document.getElementById('dlModalFilenameInput');
+    let extSelect = document.getElementById('dlModalExtSelect');
+    if (extSelect) {
+        pendingDownloadDefaultExt = (extSelect.value || 'jpg').toLowerCase();
+    }
+    let rawName = input ? input.value.trim() : '';
+    if (!rawName) {
+        rawName = `Scan_Export_${Date.now()}`;
+    }
+    // Sanitize filename
+    let cleanName = rawName.replace(/[/\\?%*:|"<>]/g, '_').trim();
+    cleanName = cleanName.replace(/\.[a-zA-Z0-9]+$/, '');
+    let finalFilename = `${cleanName}.${pendingDownloadDefaultExt}`;
+
+    // Rule 1: Direct exact Blob download (Zero re-encoding pass!)
+    if (pendingDownloadBlob) {
+        const objectUrl = URL.createObjectURL(pendingDownloadBlob);
+        const link = document.createElement('a');
+        link.download = finalFilename;
+        link.href = objectUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+        closeDownloadFilenameModal();
+        return;
+    }
+
+    const currentUrl = pendingDownloadDataUrl;
+    const targetExt = pendingDownloadDefaultExt;
+
+    // Rule 2: If format matches current URL, download directly without re-encoding
+    let currentExt = 'jpg';
+    if (currentUrl.startsWith('data:image/png')) currentExt = 'png';
+    else if (currentUrl.startsWith('data:image/webp')) currentExt = 'webp';
+
+    if (currentExt === targetExt || (currentExt === 'jpeg' && targetExt === 'jpg') || (currentExt === 'jpg' && targetExt === 'jpeg')) {
+        let link = document.createElement('a');
+        link.download = finalFilename;
+        link.href = currentUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        closeDownloadFilenameModal();
+        return;
+    }
+
+    if (targetExt === 'pdf') {
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const { jsPDF } = window.jspdf || {};
+                if (jsPDF) {
+                    const orientation = img.width > img.height ? 'landscape' : 'portrait';
+                    const pdf = new jsPDF({
+                        orientation: orientation,
+                        unit: 'px',
+                        format: [img.width, img.height]
+                    });
+                    pdf.addImage(currentUrl, 'JPEG', 0, 0, img.width, img.height);
+                    pdf.save(finalFilename);
+                } else {
+                    let link = document.createElement('a');
+                    link.download = finalFilename;
+                    link.href = currentUrl;
+                    link.click();
+                }
+            } catch (err) {
+                let link = document.createElement('a');
+                link.download = finalFilename;
+                link.href = currentUrl;
+                link.click();
+            }
+            closeDownloadFilenameModal();
+        };
+        img.onerror = () => {
+            let link = document.createElement('a');
+            link.download = finalFilename;
+            link.href = currentUrl;
+            link.click();
+            closeDownloadFilenameModal();
+        };
+        img.src = currentUrl;
+        return;
+    }
+
+    // Format conversion using canvas
+    const img = new Image();
+    img.onload = () => {
+        try {
+            const c = document.createElement('canvas');
+            c.width = img.width;
+            c.height = img.height;
+            const ctx = c.getContext('2d');
+            if (targetExt === 'jpg' || targetExt === 'jpeg' || targetExt === 'bmp') {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, c.width, c.height);
+            }
+            ctx.drawImage(img, 0, 0);
+
+            let mime = 'image/jpeg';
+            let quality = 0.95;
+            if (targetExt === 'png') { mime = 'image/png'; quality = undefined; }
+            else if (targetExt === 'webp') { mime = 'image/webp'; quality = 0.95; }
+            else if (targetExt === 'bmp') { mime = 'image/bmp'; quality = undefined; }
+            else if (targetExt === 'gif') { mime = 'image/gif'; quality = undefined; }
+            else if (targetExt === 'avif') { mime = 'image/avif'; quality = 0.95; }
+            else if (targetExt === 'tiff') { mime = 'image/tiff'; quality = undefined; }
+
+            const convertedUrl = c.toDataURL(mime, quality);
+            let link = document.createElement('a');
+            link.download = finalFilename;
+            link.href = convertedUrl;
+            link.click();
+        } catch (e) {
+            let link = document.createElement('a');
+            link.download = finalFilename;
+            link.href = currentUrl;
+            link.click();
+        }
+        closeDownloadFilenameModal();
+    };
+    img.onerror = () => {
+        let link = document.createElement('a');
+        link.download = finalFilename;
+        link.href = currentUrl;
+        link.click();
+        closeDownloadFilenameModal();
+    };
+    img.src = currentUrl;
+}
+
+function saveAsImage() { 
+    let activeCanvas = getOrGenerateCroppedCanvas();
+    if (!activeCanvas) {
+        alert("Please load or select an image first!");
+        return;
+    }
+    let dataUrl = activeCanvas.toDataURL('image/jpeg', 0.95);
+    let defaultBase = `Smart_VLE_Scan_${activeIndex + 1}`;
+    let estBytes = (dataUrl.split(',')[1] || '').length * 3 / 4;
+    let estSizeStr = `~${(estBytes / 1024).toFixed(1)} KB`;
+    let dimStr = `${activeCanvas.width} × ${activeCanvas.height} px`;
+
+    triggerDownloadWithFilenameModal(dataUrl, defaultBase, 'jpg', dimStr, estSizeStr);
+}
+
+function saveAllToPDF() {
+    if (imageArray.length === 0) return; 
+    const { jsPDF } = window.jspdf; 
+    let pdf = null;
+    
+    imageArray.forEach((imgObj, idx) => {
+        let targetCanvas = imgObj.processedCanvas ? imgObj.processedCanvas : imgObj.element; 
+        let imgData = targetCanvas.toDataURL('image/jpeg', 0.92); 
+        let orientation = targetCanvas.width > targetCanvas.height ? 'l' : 'p';
+        
+        if (idx === 0) {
+            pdf = new jsPDF(orientation, 'px', [targetCanvas.width, targetCanvas.height]); 
+        } else {
+            pdf.addPage([targetCanvas.width, targetCanvas.height], orientation);
+        }
+        pdf.addImage(imgData, 'JPEG', 0, 0, targetCanvas.width, targetCanvas.height);
+    });
+    
+    if (pdf) {
+        const arrayBuf = pdf.output('arraybuffer');
+        const blob = new Blob([arrayBuf], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const defaultBase = 'Smart_VLE_Documents';
+        const sizeKB = blob.size / 1024;
+        const sizeStr = sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(2)} MB` : `${sizeKB.toFixed(0)} KB`;
+        const dimStr = `${imageArray.length} Page${imageArray.length !== 1 ? 's' : ''}`;
+
+        if (typeof triggerDownloadWithFilenameModal === 'function') {
+            triggerDownloadWithFilenameModal(url, defaultBase, 'pdf', dimStr, sizeStr, blob);
+        } else {
+            pdf.save(`${defaultBase}.pdf`);
+        }
+    }
+}
+
+window.addEventListener('resize', () => {
+    if (typeof currentMode !== 'undefined' && currentMode === 'ID') {
+        drawIDPreviewComposite();
+    }
+});
+
+// ═══ PRIVACY & LOCAL DATA CONTROL MANAGER ═══
+window.MonuStorageManager = {
+    async getStorageSummary() {
+        let docCount = 0;
+        let idSetCount = 0;
+        let editorProjectCount = 0;
+        try {
+            if (window.DocIDStudioDB) {
+                const docData = await window.DocIDStudioDB.get('documentData', 'session');
+                if (docData && Array.isArray(docData.images)) docCount = docData.images.length;
+                const idData = await window.DocIDStudioDB.get('idCardData', 'session');
+                if (idData && Array.isArray(idData.bucketPairs)) idSetCount = idData.bucketPairs.length;
+            }
+        } catch(e) {
+            console.warn('DocIDStudioDB summary read error:', e);
+        }
+        try {
+            if (window.ImagePDFEditorDB) {
+                const db = await window.ImagePDFEditorDB.init();
+                const tx = db.transaction('editorProjects', 'readonly');
+                const store = tx.objectStore('editorProjects');
+                const req = store.getAll();
+                const records = await new Promise(r => {
+                    req.onsuccess = () => r(req.result || []);
+                    req.onerror = () => r([]);
+                });
+                editorProjectCount = records.filter(rec => {
+                    if (!rec || !rec.data) return false;
+                    if (rec.id === 'editor_active_session') return !!(rec.data.origBlob || rec.data.currentBlob);
+                    if (rec.id === 'editor_img2pdf_session') return Array.isArray(rec.data.items) && rec.data.items.length > 0;
+                    if (rec.id === 'editor_pdfopt_session') return Array.isArray(rec.data.pages) && rec.data.pages.length > 0;
+                    if (rec.id === 'editor_pdfwm_session') return !!(rec.data.pdfBlob);
+                    if (rec.id === 'passport_active_session') return !!(rec.data.origBlob);
+                    return false;
+                }).length;
+            }
+        } catch(e) {
+            console.warn('ImagePDFEditorDB summary read error:', e);
+        }
+        return { docCount, idSetCount, editorProjectCount };
+    },
+    async getDetailedStorageSummary() {
+        const base = await this.getStorageSummary();
+        let prefKeys = [];
+        try {
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && (/^(smartvle|monu|svt|passport|doc|idcard|editor)/i.test(k))) {
+                    prefKeys.push(k);
+                }
+            }
+        } catch (e) {}
+        return {
+            docCount: base.docCount || 0,
+            idSetCount: base.idSetCount || 0,
+            editorProjectCount: base.editorProjectCount || 0,
+            prefCount: prefKeys.length
+        };
+    },
+    async clearSelectedData(opts) {
+        const cfg = opts || {};
+        const cleared = [];
+        const failures = [];
+
+        if (cfg.docSession) {
+            try {
+                if (window.DocIDStudioDB) {
+                    const db = await window.DocIDStudioDB.init();
+                    await new Promise((res, rej) => {
+                        const tx = db.transaction('documentData', 'readwrite');
+                        tx.objectStore('documentData').clear();
+                        tx.oncomplete = res;
+                        tx.onerror = (e) => rej(e.target.error);
+                    });
+                }
+                if (typeof docStudioState !== 'undefined') {
+                    docStudioState.activeIndex = -1;
+                    docStudioState.corners = null;
+                    docStudioState.tempCurrentCroppedCanvas = null;
+                }
+                if (currentMode === 'DOC' && typeof clearActiveDocOrIdWork === 'function') {
+                    clearActiveDocOrIdWork('DOC');
+                }
+                cleared.push('Document Studio saved session');
+            } catch (e) {
+                failures.push('Document Studio storage');
+            }
+        }
+
+        if (cfg.idSets) {
+            try {
+                if (window.DocIDStudioDB) {
+                    const db = await window.DocIDStudioDB.init();
+                    await new Promise((res, rej) => {
+                        const tx = db.transaction('idCardData', 'readwrite');
+                        tx.objectStore('idCardData').clear();
+                        tx.oncomplete = res;
+                        tx.onerror = (e) => rej(e.target.error);
+                    });
+                }
+                bucketPairs = [];
+                activeBucketIdx = -1;
+                idLeftCanvas = null;
+                idRightCanvas = null;
+                if (typeof idStudioState !== 'undefined') {
+                    idStudioState.activeIndex = -1;
+                    idStudioState.bucketPairs = [];
+                    idStudioState.activeBucketIdx = -1;
+                    idStudioState.idLeftCanvas = null;
+                    idStudioState.idRightCanvas = null;
+                }
+                if (typeof rebuildBucketDOM === 'function') rebuildBucketDOM();
+                if (currentMode === 'ID' && typeof clearActiveDocOrIdWork === 'function') {
+                    clearActiveDocOrIdWork('ID');
+                }
+                cleared.push('ID Card Studio saved sets & session');
+            } catch (e) {
+                failures.push('ID Card Studio storage');
+            }
+        }
+
+        if (cfg.editorProjects) {
+            try {
+                if (typeof window.clearAllEditorSessions === 'function') {
+                    await window.clearAllEditorSessions();
+                }
+                if (typeof window.clearSavedPassportSession === 'function') {
+                    await window.clearSavedPassportSession();
+                }
+                if (window.ImagePDFEditorDB) {
+                    const db = await window.ImagePDFEditorDB.init();
+                    await new Promise((res, rej) => {
+                        const tx = db.transaction('editorProjects', 'readwrite');
+                        tx.objectStore('editorProjects').clear();
+                        tx.oncomplete = res;
+                        tx.onerror = (e) => rej(e.target.error);
+                    });
+                }
+                cleared.push('Image Editor & Passport Maker saved items');
+            } catch (e) {
+                failures.push('Image Editor storage');
+            }
+        }
+
+        if (cfg.preferences) {
+            try {
+                const toRemove = [];
+                for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (k && /^(smartvle|monu|svt|passport|doc|idcard|editor)/i.test(k)) {
+                        toRemove.push(k);
+                    }
+                }
+                toRemove.forEach(k => localStorage.removeItem(k));
+                const sessRemove = [];
+                for (let i = 0; i < sessionStorage.length; i++) {
+                    const k = sessionStorage.key(i);
+                    if (k && /^(smartvle|monu|svt)/i.test(k)) sessRemove.push(k);
+                }
+                sessRemove.forEach(k => sessionStorage.removeItem(k));
+                cleared.push('Saved preferences');
+            } catch (e) {
+                failures.push('Website preferences');
+            }
+        }
+
+        return {
+            success: failures.length === 0,
+            cleared,
+            failures
+        };
+    },
+    async clearAllData() {
+        const failures = [];
+
+        // 1. Close open IndexedDB connections & delete databases
+        try {
+            if (window.DocIDStudioDB && window.DocIDStudioDB.db) {
+                try { window.DocIDStudioDB.db.close(); } catch(e){}
+                window.DocIDStudioDB.db = null;
+            }
+            if (window.ImagePDFEditorDB && window.ImagePDFEditorDB.db) {
+                try { window.ImagePDFEditorDB.db.close(); } catch(e){}
+                window.ImagePDFEditorDB.db = null;
+            }
+
+            const db1 = await new Promise(r => {
+                const req = indexedDB.deleteDatabase('Monu_DocIDStudio_DB');
+                req.onsuccess = () => r(true);
+                req.onerror = () => r(false);
+                req.onblocked = () => r(false);
+            });
+            const db2 = await new Promise(r => {
+                const req = indexedDB.deleteDatabase('Monu_ImagePDFEditor_DB');
+                req.onsuccess = () => r(true);
+                req.onerror = () => r(false);
+                req.onblocked = () => r(false);
+            });
+            if (!db1 || !db2) {
+                failures.push('IndexedDB cache deletion');
+            }
+        } catch (e) {
+            failures.push('IndexedDB error: ' + e.message);
+        }
+
+        // 2. Clear LocalStorage & SessionStorage
+        try {
+            localStorage.clear();
+            sessionStorage.clear();
+        } catch (e) {
+            failures.push('LocalStorage/SessionStorage clear error');
+        }
+
+        // 3. Clear Service Worker Cache Storage
+        try {
+            if ('caches' in window) {
+                const keys = await caches.keys();
+                await Promise.all(keys.map(key => caches.delete(key)));
+            }
+        } catch (e) {
+            failures.push('Cache Storage clear error');
+        }
+
+        // 4. Clear in-memory variables and state
+        try {
+            imageArray = [];
+            activeIndex = -1;
+            bucketPairs = [];
+            activeBucketIdx = -1;
+            idLeftCanvas = null;
+            idRightCanvas = null;
+            if (typeof docStudioState !== 'undefined') {
+                docStudioState.activeIndex = -1;
+                docStudioState.imageArray = [];
+            }
+            if (typeof idStudioState !== 'undefined') {
+                idStudioState.activeIndex = -1;
+                idStudioState.bucketPairs = [];
+                idStudioState.idLeftCanvas = null;
+                idStudioState.idRightCanvas = null;
+            }
+
+            // Reset UI components and canvases
+            if (typeof rebuildGalleryStrip === 'function') rebuildGalleryStrip();
+            if (typeof rebuildBucketDOM === 'function') rebuildBucketDOM();
+            if (typeof clearStudioCanvases === 'function') clearStudioCanvases();
+            if (typeof updateButtonStates === 'function') updateButtonStates();
+            if (typeof window.clearAllEditorSessions === 'function') {
+                await window.clearAllEditorSessions();
+            } else if (typeof deleteEditorImage === 'function') {
+                deleteEditorImage();
+            }
+            if (typeof window.clearSavedPassportSession === 'function') {
+                await window.clearSavedPassportSession();
+            } else if (typeof window.clearPassportWork === 'function') {
+                window.clearPassportWork();
+            }
+
+            // Restore empty message placeholders
+            const srcEmpty = document.getElementById('src-empty-msg');
+            if (srcEmpty) srcEmpty.style.display = 'flex';
+            const dstEmpty = document.getElementById('doc-dst-empty-msg');
+            if (dstEmpty) dstEmpty.style.display = 'flex';
+            const cSrc = document.getElementById('canvas-src');
+            if (cSrc) cSrc.style.display = 'none';
+            const cDst = document.getElementById('canvas-dst');
+            if (cDst) cDst.style.display = 'none';
+            const cIdDst = document.getElementById('canvas-id-dst');
+            if (cIdDst) cIdDst.style.display = 'none';
+        } catch (e) {
+            console.warn('UI state reset note:', e);
+        }
+
+        if (failures.length === 0) {
+            return {
+                success: true,
+                details: 'All locally stored documents, ID card sets, editor projects, LocalStorage entries, and Service Worker caches have been deleted.'
+            };
+        } else {
+            return {
+                success: false,
+                details: 'Could not completely clear: ' + failures.join(', ')
+            };
+        }
+    }
+};
+
+// ═══ CROSS-STUDIO "SEND TO" TRANSFER HELPERS ═══
+function getDocStudioTransferItems(singleOnly = false) {
+    if (!imageArray || imageArray.length === 0) return [];
+
+    if (singleOnly) {
+        const idx = (activeIndex >= 0 && activeIndex < imageArray.length) ? activeIndex : 0;
+        const imgObj = imageArray[idx];
+        let canvas = getOrGenerateCroppedCanvas();
+        if (!canvas && imgObj) {
+            canvas = imgObj.processedCanvas || renderRotatedOriginalToCanvas(imgObj);
+        }
+        if (!canvas) return [];
+        const baseName = (imgObj && imgObj.name ? imgObj.name.replace(/\.[^/.]+$/, '') : `Doc_Scan_${idx + 1}`);
+        return [{
+            dataUrl: canvas.toDataURL('image/png'),
+            name: `${baseName}_scan.png`
+        }];
+    }
+
+    const items = [];
+    for (let i = 0; i < imageArray.length; i++) {
+        const imgObj = imageArray[i];
+        let canvas = null;
+        let isTemp = false;
+        if (i === activeIndex) {
+            canvas = getOrGenerateCroppedCanvas();
+        }
+        if (!canvas && imgObj.processedCanvas) {
+            canvas = imgObj.processedCanvas;
+        }
+        if (!canvas && imgObj.element) {
+            canvas = renderRotatedOriginalToCanvas(imgObj);
+            isTemp = true;
+        }
+        if (canvas) {
+            const baseName = (imgObj.name ? imgObj.name.replace(/\.[^/.]+$/, '') : `Doc_Scan_Page_${i + 1}`);
+            items.push({
+                dataUrl: canvas.toDataURL('image/png'),
+                name: `${baseName}_p${i + 1}.png`
+            });
+            if (isTemp) {
+                canvas.width = 1;
+                canvas.height = 1;
+            }
+        }
+    }
+    return items;
+}
+
+function getIdCardStudioTransferItems() {
+    const orientEl = document.getElementById('control-id-orientation');
+    const orient = orientEl ? orientEl.value : 'H';
+    const marksEl = document.getElementById('check-crop-marks');
+    const includeBorder = marksEl ? marksEl.checked : true;
+
+    const cardW = orient === 'V' ? 638 : 1011;
+    const cardH = orient === 'V' ? 1011 : 638;
+    const margin = 44;
+    const gap = 44;
+
+    if (idLeftCanvas && idRightCanvas) {
+        const comp = document.createElement('canvas');
+        comp.width = margin * 2 + cardW * 2 + gap;
+        comp.height = margin * 2 + cardH;
+        const ctx = comp.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, comp.width, comp.height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
+        const x1 = margin;
+        const x2 = margin + cardW + gap;
+        const y = margin;
+        ctx.drawImage(idLeftCanvas, x1, y, cardW, cardH);
+        ctx.drawImage(idRightCanvas, x2, y, cardW, cardH);
+
+        if (includeBorder) {
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x1, y, cardW, cardH);
+            ctx.strokeRect(x2, y, cardW, cardH);
+        }
+        const dataUrl = comp.toDataURL('image/png');
+        comp.width = 1;
+        comp.height = 1;
+        return [{ dataUrl, name: 'ID_Card_Front_Back.png' }];
+    }
+
+    if (idLeftCanvas || idRightCanvas) {
+        const singleCanvas = idLeftCanvas || idRightCanvas;
+        const comp = document.createElement('canvas');
+        comp.width = margin * 2 + cardW;
+        comp.height = margin * 2 + cardH;
+        const ctx = comp.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, comp.width, comp.height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(singleCanvas, margin, margin, cardW, cardH);
+        if (includeBorder) {
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(margin, margin, cardW, cardH);
+        }
+        const dataUrl = comp.toDataURL('image/png');
+        comp.width = 1;
+        comp.height = 1;
+        return [{ dataUrl, name: idLeftCanvas ? 'ID_Card_Front.png' : 'ID_Card_Back.png' }];
+    }
+
+    const activeCanvas = getOrGenerateCroppedCanvas();
+    if (activeCanvas) {
+        return [{
+            dataUrl: activeCanvas.toDataURL('image/png'),
+            name: 'ID_Card_Scanned.png'
+        }];
+    }
+    return [];
+}
+
+async function sendStudioTo(studioType, destination) {
+    if (typeof window.closeSendToMenu === 'function') {
+        window.closeSendToMenu();
+    }
+
+    const singleOnly = (destination === 'editor' || destination === 'passport');
+    const items = studioType === 'id'
+        ? getIdCardStudioTransferItems()
+        : getDocStudioTransferItems(singleOnly);
+
+    if (!items || items.length === 0) {
+        alert(studioType === 'id'
+            ? 'Please upload an ID card image or assign a Front/Back card slot first!'
+            : 'Please upload or scan at least one document image first!');
+        return;
+    }
+
+    const sourceLabel = studioType === 'id' ? 'ID Card Studio' : 'Document Studio';
+
+    if (destination === 'passport') {
+        const firstItem = items[0];
+        if (!firstItem || !firstItem.dataUrl) return;
+        const hasSpaPassport = !!document.getElementById('page-passport-maker') && typeof window.loadPassportFromDataUrl === 'function';
+        if (hasSpaPassport) {
+            window.loadPassportFromDataUrl(firstItem.dataUrl, sourceLabel);
+            if (typeof MonuRouter !== 'undefined' && MonuRouter.navigateTo) {
+                MonuRouter.navigateTo('/passport-photo-maker');
+            }
+            return;
+        }
+        try {
+            if (window.ImagePDFEditorDB) {
+                await window.ImagePDFEditorDB.saveEditorData('pending_passport_transfer', {
+                    dataUrl: firstItem.dataUrl,
+                    name: firstItem.name || 'passport_photo.jpg',
+                    source: sourceLabel,
+                    timestamp: Date.now()
+                });
+                sessionStorage.setItem('monu_pending_passport_transfer', '1');
+            } else {
+                sessionStorage.setItem('monu_passport_transfer_data', JSON.stringify({
+                    dataUrl: firstItem.dataUrl,
+                    source: sourceLabel
+                }));
+                sessionStorage.setItem('monu_pending_passport_transfer', '1');
+            }
+        } catch (err) {
+            console.warn('Passport transfer DB persist warning:', err);
+        }
+        if (typeof MonuRouter !== 'undefined' && MonuRouter.navigateTo) {
+            MonuRouter.navigateTo('/passport-photo-maker');
+        } else {
+            window.location.href = '/passport-photo-maker';
+        }
+        return;
+    }
+
+    const targetTool = destination === 'img2pdf'
+        ? 'img2pdf'
+        : (destination === 'pdfcompress' ? 'pdfcompress' : 'compress');
+    const isPdfTarget = (targetTool === 'img2pdf' || targetTool === 'pdfcompress');
+    const targetRoute = targetTool === 'img2pdf' ? '/image-to-pdf' : (targetTool === 'pdfcompress' ? '/pdf-compress' : '/image-compress');
+    const payload = {
+        source: sourceLabel,
+        targetTool,
+        items,
+        timestamp: Date.now()
+    };
+
+    if (isPdfTarget) {
+        const hasSpaDoc = !!document.getElementById('page-doc-studio') || !!document.getElementById('docStudioToolSwitch');
+        if (hasSpaDoc && typeof window.receiveCrossStudioTransfer === 'function') {
+            if (typeof MonuRouter !== 'undefined' && MonuRouter.navigateTo) {
+                MonuRouter.navigateTo(targetRoute);
+            } else if (typeof switchMode === 'function') {
+                switchMode('DOC');
+            }
+            if (typeof window.switchDocStudioTool === 'function') {
+                window.switchDocStudioTool(targetTool, null, true);
+            }
+            await window.receiveCrossStudioTransfer(payload);
+            return;
+        }
+    } else {
+        const hasSpaEditor = !!document.getElementById('page-editor-studio');
+        if (hasSpaEditor && typeof window.receiveCrossStudioTransfer === 'function') {
+            if (typeof MonuRouter !== 'undefined' && MonuRouter.navigateTo) {
+                MonuRouter.navigateTo('/image-compress');
+            } else if (typeof switchMode === 'function') {
+                switchMode('EDITOR');
+            }
+            await window.receiveCrossStudioTransfer(payload);
+            return;
+        }
+    }
+
+    // Multi-page route transition: persist transfer safely in IndexedDB before reload
+    try {
+        if (window.ImagePDFEditorDB) {
+            await window.ImagePDFEditorDB.saveEditorData('pending_cross_studio_transfer', payload);
+            sessionStorage.setItem('monu_pending_transfer', '1');
+        }
+    } catch (err) {
+        console.warn('Cross-studio transfer DB persist warning:', err);
+    }
+
+    if (typeof MonuRouter !== 'undefined' && MonuRouter.navigateTo) {
+        MonuRouter.navigateTo(targetRoute);
+    } else {
+        window.location.href = targetRoute;
+    }
+}
+window.sendStudioTo = sendStudioTo;
+
+// ═══ CONTEXT MENU HELPERS: DOC & ID STUDIO RESET / CLEAR ═══
+window.hasDocOrIdWork = function(mode) {
+    const m = mode || currentMode;
+    if (m === 'DOC') {
+        if (docStudioActiveSubTool === 'img2pdf' || docStudioActiveSubTool === 'pdfcompress') {
+            return typeof window.hasEditorToolWork === 'function' ? window.hasEditorToolWork(docStudioActiveSubTool) : false;
+        }
+        return Array.isArray(imageArray) && imageArray.length > 0;
+    }
+    if (m === 'ID') {
+        return (Array.isArray(imageArray) && imageArray.length > 0) || !!idLeftCanvas || !!idRightCanvas;
+    }
+    return false;
+};
+
+window.resetActiveDocOrIdTool = function(mode) {
+    const m = mode || currentMode;
+    if (m === 'DOC' && (docStudioActiveSubTool === 'img2pdf' || docStudioActiveSubTool === 'pdfcompress')) {
+        if (typeof window.resetActiveEditorTool === 'function') {
+            window.resetActiveEditorTool(docStudioActiveSubTool);
+        }
+        return;
+    }
+    // Reset current sliders, filter, shadow, rotation, zoom, pan, and quad corners
+    const sc = document.getElementById('slider-contrast'); if (sc) sc.value = 1.6;
+    const sb = document.getElementById('slider-brightness'); if (sb) sb.value = -135;
+    const ss = document.getElementById('slider-saturation'); if (ss) ss.value = 1.0;
+    const sh = document.getElementById('slider-sharpness'); if (sh) sh.value = 0.0;
+    const rot = document.getElementById('control-rotation'); if (rot) rot.value = '0';
+
+    shadowRemovalActive = false;
+    const btnSr = document.getElementById('btn-shadow-removal');
+    if (btnSr) {
+        btnSr.innerText = 'Shadow: OFF';
+        btnSr.classList.remove('active');
+    }
+    filterMode = 'GRAYSCALE';
+    setFilterMode('GRAYSCALE');
+
+    if (m === 'ID') {
+        const orientEl = document.getElementById('control-id-orientation');
+        if (orientEl) orientEl.value = 'H';
+        const cmEl = document.getElementById('check-crop-marks');
+        if (cmEl) cmEl.checked = true;
+    }
+
+    zoomSrc = 1.0; panSrc = { x: 0, y: 0 }; updateContainerTransform('src');
+    zoomDst = 1.0; panDst = { x: 0, y: 0 }; updateContainerTransform('dst');
+
+    if (activeIndex !== -1 && imageArray[activeIndex]) {
+        const imgObj = imageArray[activeIndex];
+        imgObj.rotation = 0;
+        imgObj.corners = null;
+        imgObj.cornersDisplayDim = null;
+        imgObj.processedCanvas = null;
+        imgObj.contrast = 1.6;
+        imgObj.brightness = -135;
+        imgObj.saturation = 1.0;
+        imgObj.sharpness = 0.0;
+        imgObj.shadowRemoval = false;
+        imgObj.filterMode = 'GRAYSCALE';
+        setActiveImage(activeIndex);
+    } else {
+        updateSlidersLive();
+    }
+    saveStudioToDB(m === 'ID' ? 'ID' : 'DOC');
+};
+
+window.clearActiveDocOrIdWork = function(mode) {
+    const m = mode || currentMode;
+    if (m === 'DOC' && (docStudioActiveSubTool === 'img2pdf' || docStudioActiveSubTool === 'pdfcompress')) {
+        if (typeof window.clearActiveEditorWork === 'function') {
+            window.clearActiveEditorWork(docStudioActiveSubTool);
+        }
+        return;
+    }
+
+    tempCurrentCroppedCanvas = null;
+    imageArray = [];
+    activeIndex = -1;
+    corners = null;
+    zoomSrc = 1.0; panSrc = { x: 0, y: 0 }; updateContainerTransform('src');
+    zoomDst = 1.0; panDst = { x: 0, y: 0 }; updateContainerTransform('dst');
+
+    if (m === 'ID') {
+        idLeftCanvas = null;
+        idRightCanvas = null;
+        activeSlot = 'left';
+        idStudioState.activeIndex = -1;
+        idStudioState.idLeftCanvas = null;
+        idStudioState.idRightCanvas = null;
+        drawIDPreviewComposite();
+    } else {
+        docStudioState.activeIndex = -1;
+        docStudioState.corners = null;
+        docStudioState.tempCurrentCroppedCanvas = null;
+    }
+
+    if (typeof rebuildGalleryStrip === 'function') rebuildGalleryStrip();
+    if (typeof clearStudioCanvases === 'function') clearStudioCanvases();
+    if (typeof updateButtonStates === 'function') updateButtonStates();
+
+    const canvasSrc = document.getElementById('canvas-src');
+    const containerSrc = document.getElementById('container-src');
+    const srcEmptyMsg = document.getElementById('src-empty-msg');
+    const canvasDst = document.getElementById('canvas-dst');
+    const docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
+
+    if (canvasSrc) canvasSrc.style.display = 'none';
+    if (containerSrc) containerSrc.style.display = 'none';
+    if (srcEmptyMsg) {
+        srcEmptyMsg.style.display = 'flex';
+        const st = document.getElementById('src-empty-title');
+        const sd = document.getElementById('src-empty-desc');
+        if (st) st.innerText = m === 'ID' ? 'No Card Loaded' : 'No Document Loaded';
+        if (sd) sd.innerText = m === 'ID' ? "Click 'Click or Drop Files' to load an ID card image." : "Click 'Click or Drop Files' in the sidebar to upload.";
+    }
+    if (m === 'DOC') {
+        if (canvasDst) canvasDst.style.display = 'none';
+        if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'flex';
+    }
+    saveStudioToDB(m === 'ID' ? 'ID' : 'DOC');
+};
+
+

@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import vm from 'vm';
 import { defineConfig, type Plugin } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 interface StaticRouteMeta {
   slug: string;
@@ -760,6 +761,110 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       smartvleStaticRoutesPlugin(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        injectRegister: false,
+        includeAssets: [
+          'favicon.ico',
+          'favicon.png',
+          'favicon-48x48.png',
+          'favicon-96x96.png',
+          'favicon-144x144.png',
+          'og-preview.jpg',
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'manifest.webmanifest',
+          'site-config.js',
+          'browser-image-compression.js',
+          'trim-canvas.js',
+          'smart-optimizer.js',
+          'script.js',
+          'editor.js',
+          'site-router.js',
+          'route-guides.js',
+          'pwa-controller.js',
+          'passport-maker.js',
+          'videos-config.js',
+          'tutorial-videos.js',
+          'context-menu.js',
+          'style.css'
+        ],
+        manifest: false,
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2,json}'],
+          globIgnores: ['**/*.html', '!index.html', '!404.html', 'assets/aistudio/index_*.html', 'assets/aistudio/page_*'],
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          navigateFallback: null,
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/docs\.opencv\.org\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'opencv-cdn-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/cdnjs\.cloudflare\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'cdnjs-cdn-cache',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
+        },
+        devOptions: {
+          enabled: false,
+          type: 'module',
+        },
+      }),
       smartvlePostPwaSwSyncPlugin(),
     ],
     resolve: {

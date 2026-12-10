@@ -1,1 +1,24 @@
-(function(){function e(){typeof navigator<"u"&&"serviceWorker"in navigator&&typeof navigator.serviceWorker.getRegistrations=="function"&&navigator.serviceWorker.getRegistrations().then(function(c){c.forEach(function(n){n.unregister().catch(function(){})})}).catch(function(){}),typeof caches<"u"&&typeof caches.keys=="function"&&caches.keys().then(function(c){c.forEach(function(n){/^(monu-offline|workbox-|opencv-cdn-cache|cdnjs-cdn-cache|google-fonts-cache|gstatic-fonts-cache)/i.test(n)&&caches.delete(n).catch(function(){})})}).catch(function(){})}e(),window.PWAController={openOfflineModal:function(){}}})();
+/**
+ * SMART VLE TOOL - PWA & Offline Engine Controller (Background Caching Only)
+ * Unregisters stale Service Workers so direct URLs and GitHub Pages routes always load fresh HTML.
+ */
+
+(function () {
+  function cleanupStaleServiceWorkers() {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (reg) {
+            reg.unregister().catch(function () {});
+          });
+        }).catch(function () {});
+      });
+    }
+  }
+
+  cleanupStaleServiceWorkers();
+
+  window.PWAController = {
+    openOfflineModal: function() {}
+  };
+})();
