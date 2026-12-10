@@ -47,6 +47,36 @@ async function startServer() {
     res.status(404).send('MediaPipe asset not found');
   });
 
+  // Explicit route for sw.js before Vite middleware so browsers always get the active cleanup worker
+  app.get('/sw.js', (req, res) => {
+    const docsSwPath = path.resolve(__dirname, 'docs/sw.js');
+    const swPath = path.resolve(__dirname, 'dist/sw.js');
+    const publicSwPath = path.resolve(__dirname, 'public/sw.js');
+    const targetSw = !isProduction
+      ? (fs.existsSync(publicSwPath) ? publicSwPath : (fs.existsSync(docsSwPath) ? docsSwPath : swPath))
+      : (fs.existsSync(docsSwPath) ? docsSwPath : (fs.existsSync(swPath) ? swPath : publicSwPath));
+    if (targetSw && fs.existsSync(targetSw)) {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Service-Worker-Allowed', '/');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return res.sendFile(targetSw);
+    }
+    res.status(404).send('Service worker file not found');
+  });
+
+  // Explicit route for workbox files before Vite middleware
+  app.get('/workbox-*.js', (req, res) => {
+    const fileName = path.basename(req.path);
+    const docsWbPath = path.resolve(__dirname, 'docs', fileName);
+    const wbPath = path.resolve(__dirname, 'dist', fileName);
+    const target = fs.existsSync(docsWbPath) ? docsWbPath : wbPath;
+    if (fs.existsSync(target)) {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      return res.sendFile(target);
+    }
+    res.status(404).send('Workbox script not found');
+  });
+
   // Mount Vite middleware in development mode
   if (!isProduction) {
     try {
@@ -89,41 +119,7 @@ async function startServer() {
     res.status(404).send('Asset not found');
   });
 
-  // Explicit route for sw.js to prevent redirect issues
-  app.get('/sw.js', (req, res) => {
-    const docsSwPath = path.resolve(__dirname, 'docs/sw.js');
-    if (fs.existsSync(docsSwPath)) {
-      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      res.setHeader('Service-Worker-Allowed', '/');
-      return res.sendFile(docsSwPath);
-    }
-    const swPath = path.resolve(__dirname, 'dist/sw.js');
-    if (fs.existsSync(swPath)) {
-      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      res.setHeader('Service-Worker-Allowed', '/');
-      return res.sendFile(swPath);
-    }
-    const publicSwPath = path.resolve(__dirname, 'public/sw.js');
-    if (fs.existsSync(publicSwPath)) {
-      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      res.setHeader('Service-Worker-Allowed', '/');
-      return res.sendFile(publicSwPath);
-    }
-    res.status(404).send('Service worker file not found');
-  });
-
-  // Explicit route for workbox files
-  app.get('/workbox-*.js', (req, res) => {
-    const fileName = path.basename(req.path);
-    const docsWbPath = path.resolve(__dirname, 'docs', fileName);
-    const wbPath = path.resolve(__dirname, 'dist', fileName);
-    const target = fs.existsSync(docsWbPath) ? docsWbPath : wbPath;
-    if (fs.existsSync(target)) {
-      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      return res.sendFile(target);
-    }
-    res.status(404).send('Workbox script not found');
-  });
+  // (/sw.js and /workbox-*.js are handled above before Vite middleware)
 
   // Explicit route for social preview banner assets (WhatsApp, Facebook, Twitter)
   app.get(['/assets/aistudio/:filename', '/public/assets/aistudio/:filename'], (req, res) => {

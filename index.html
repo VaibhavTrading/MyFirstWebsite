@@ -3807,12 +3807,20 @@
                                 <div class="control-group">
                                     <div class="control-label"><span>Target Maximum File Size (KB)</span></div>
                                     <input type="number" id="targetKB" placeholder="e.g. 50, 100, 200 (optional)" min="1" oninput="liveCompress(550)" onchange="liveCompress(0)" onkeydown="if(event.key==='Enter'){event.preventDefault();doCompress();}" style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--border-light);">
-                                    <div style="font-size:10px; color:var(--text-muted); margin-top:2px;">Leave blank to use quality slider, or enter a target file size.</div>
+                                </div>
+                                <div class="control-group" style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                                    <div>
+                                        <div class="control-label"><span>Min Size (KB)</span></div>
+                                        <input type="number" id="minKB" placeholder="e.g. 20 (opt)" min="1" oninput="liveCompress(550)" onchange="liveCompress(0)" style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--border-light); box-sizing:border-box;">
+                                    </div>
+                                    <div>
+                                        <div class="control-label"><span>Max Size (KB)</span></div>
+                                        <input type="number" id="maxKB" placeholder="e.g. 50 (opt)" min="1" oninput="liveCompress(550)" onchange="liveCompress(0)" style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--border-light); box-sizing:border-box;">
+                                    </div>
                                 </div>
                                 <div class="control-group">
                                     <div class="control-label"><span>Resolution / DPI</span><span id="compDpiVal">300 DPI</span></div>
                                     <input type="number" id="compDpi" value="300" min="1" max="1200" placeholder="e.g. 300" oninput="document.getElementById('compDpiVal').textContent = (this.value || 300) + ' DPI'; liveCompress(350)" style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--border-light);">
-                                    <div style="font-size:10px; color:var(--text-muted); margin-top:2px;">DPI print metadata (target size automatically optimizes resolution as needed).</div>
                                 </div>
                                 <button class="btn btn-main" onclick="doCompress()" style="width:100%; margin-top:8px;">Compress Image</button>
 
@@ -3831,14 +3839,6 @@
                                             <div style="color:var(--text-muted); font-size:10px;">Compressed Size</div>
                                             <div id="compNewStats" style="font-weight:700; color:#10b981; margin-top:2px;">—</div>
                                         </div>
-                                    </div>
-                                    <div style="display:flex; justify-content:space-between; margin-top:6px; color:var(--text-muted); font-size:10px;">
-                                        <span>Pixels: <strong id="compDimStats" style="color:var(--text-color);">100% Preserved</strong></span>
-                                        <span id="compSavingsStats" style="font-weight:800; color:#10b981;">0% smaller</span>
-                                    </div>
-                                    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; background:#ffffff; border:1px solid var(--border-light); border-radius:6px; padding:6px 8px; font-size:10px;">
-                                        <span style="color:var(--text-muted); font-weight:700;">Target: <strong id="compTargetLabel" style="color:var(--text-dark);">None</strong></span>
-                                        <span id="compTargetStatus" style="font-weight:800; padding:2px 6px; border-radius:4px; background:rgba(31,209,249,0.12); color:var(--text-dark);">Standard Quality</span>
                                     </div>
                                 </div>
                             </div>
@@ -3893,8 +3893,7 @@
                             <div class="control-group">
                                 <div class="control-label"><span>Aspect Ratio Presets</span></div>
                                 <div class="aspect-presets-grid" id="aspectPresets" style="grid-template-columns: 1fr 1fr;">
-                                    <button class="ap-btn active" style="grid-column: 1 / -1;" onclick="setAspectPreset(0, 0, this)">Freeform</button>
-                                    <button class="ap-btn" onclick="setAspectPreset(1, 1, this)">1 : 1 Square</button>
+                                    <button class="ap-btn active" onclick="setAspectPreset(0, 0, this)">Freeform</button>
                                     <button class="ap-btn" onclick="setAspectPreset(3.5, 4.5, this)">3.5 × 4.5 ID Photo</button>
                                     <button class="ap-btn" onclick="setAspectPreset(2.5, 3.5, this)">2.5 × 3.5 Stamp</button>
                                     <button class="ap-btn" onclick="setAspectPreset(4.5, 2, this)">4.5 × 2 Horizontal</button>

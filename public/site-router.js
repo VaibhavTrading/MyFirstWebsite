@@ -668,11 +668,102 @@
             }
         };
 
+        const schedulePush = function () {
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(runInit, { timeout: 600 });
+            } else {
+                setTimeout(runInit, 60);
+            }
+        };
+
         if (typeof window.requestAnimationFrame === 'function') {
-            window.requestAnimationFrame(runInit);
+            window.requestAnimationFrame(schedulePush);
         } else {
-            setTimeout(runInit, 0);
+            schedulePush();
         }
+    }
+
+    function hasActiveAppOverlay() {
+        const body = document.body;
+        if (!body) return false;
+        if (body.classList.contains('workspace-mode') || body.classList.contains('print-modal-open')) {
+            return true;
+        }
+        const modalIds = ['feature-lightbox-modal', 'confirmClearDataModal', 'dl-filename-modal'];
+        for (let i = 0; i < modalIds.length; i++) {
+            const el = document.getElementById(modalIds[i]);
+            if (el && el.style.display && el.style.display !== 'none') return true;
+        }
+        const openIds = ['doc-print-modal', 'passport-print-modal', 'svt-dialog-backdrop'];
+        for (let i = 0; i < openIds.length; i++) {
+            const el = document.getElementById(openIds[i]);
+            if (el && (el.classList.contains('open') || el.classList.contains('active'))) return true;
+        }
+        return false;
+    }
+
+    function ensureInteractiveViewport() {
+        const htmlEl = document.documentElement;
+        const bodyEl = document.body;
+        if (!htmlEl || !bodyEl || hasActiveAppOverlay()) return;
+
+        if (htmlEl.style.overflow === 'hidden' || htmlEl.style.overflowY === 'hidden') {
+            htmlEl.style.overflow = '';
+            htmlEl.style.overflowY = '';
+        }
+        if (htmlEl.style.pointerEvents === 'none') {
+            htmlEl.style.pointerEvents = '';
+        }
+        if (htmlEl.hasAttribute('inert')) {
+            htmlEl.removeAttribute('inert');
+        }
+        if (htmlEl.getAttribute('aria-hidden') === 'true') {
+            htmlEl.removeAttribute('aria-hidden');
+        }
+
+        if (bodyEl.style.overflow === 'hidden' || bodyEl.style.overflowY === 'hidden') {
+            bodyEl.style.overflow = '';
+            bodyEl.style.overflowY = '';
+        }
+        if (bodyEl.style.position === 'fixed') {
+            bodyEl.style.position = '';
+            bodyEl.style.top = '';
+            bodyEl.style.width = '';
+        }
+        if (bodyEl.style.pointerEvents === 'none') {
+            bodyEl.style.pointerEvents = '';
+        }
+        if (bodyEl.hasAttribute('inert')) {
+            bodyEl.removeAttribute('inert');
+        }
+        if (bodyEl.getAttribute('aria-hidden') === 'true') {
+            bodyEl.removeAttribute('aria-hidden');
+        }
+
+        ['.dashboard', '.site-header', 'main.page-view', '.central-tool-content', '.site-footer', '#shared-studio-workspace'].forEach(sel => {
+            const el = document.querySelector(sel);
+            if (el) {
+                if (el.hasAttribute('inert')) el.removeAttribute('inert');
+                if (el.getAttribute('aria-hidden') === 'true') el.removeAttribute('aria-hidden');
+                if (el.style.pointerEvents === 'none') el.style.pointerEvents = '';
+                if (el.style.overflow === 'hidden') el.style.overflow = '';
+            }
+        });
+
+        // Neutralize stray full-screen transparent AdSense/CMP fixed overlays
+        try {
+            const fixedOverlays = document.querySelectorAll('div[style*="position: fixed"], div[style*="position:fixed"]');
+            fixedOverlays.forEach(div => {
+                if (div.id && ['feature-lightbox-modal', 'confirmClearDataModal', 'dl-filename-modal', 'mobileNavDrawer'].includes(div.id)) return;
+                const rect = div.getBoundingClientRect();
+                if (rect.width >= window.innerWidth * 0.8 && rect.height >= window.innerHeight * 0.8) {
+                    if (div.style.background === 'transparent' || !div.textContent.trim() || div.style.pointerEvents === 'none') {
+                        div.style.pointerEvents = 'none';
+                        div.style.display = 'none';
+                    }
+                }
+            });
+        } catch (e) {}
     }
 
     function navigateTo(url, push = true) {
@@ -1020,8 +1111,15 @@
             renderNotFoundView(parsed.pathname);
         }
 
+        // Guard against stray third-party viewport locks without blocking active app modals
+        ensureInteractiveViewport();
+        [1000, 2500, 5000].forEach(function (delayMs) {
+            setTimeout(ensureInteractiveViewport, delayMs);
+        });
+
         // Re-check visible ads once full page layout / CSS completes and on resize >= 1200px
         window.addEventListener('load', function () {
+            ensureInteractiveViewport();
             const activePage = document.querySelector('.page-view:not(.hidden)') || document;
             initVisibleAds(activePage);
         });

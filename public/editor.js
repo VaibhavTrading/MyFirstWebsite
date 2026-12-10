@@ -225,7 +225,7 @@ function updateImageInfoBar(imgElement, dataUrl, filename, originalFile) {
 
     const gcd = (a, b) => b ? gcd(b, a % b) : a;
     const divisor = (w && h) ? gcd(w, h) : 1;
-    const aspectFraction = `${Math.round(w / divisor)}:${Math.round(h / divisor)}`;
+    const aspectFraction = `${Math.round(w / divisor)} x ${Math.round(h / divisor)}`;
     const aspectDecimal = h > 0 ? (w / h).toFixed(2) : '1.00';
     const aspectRatioDisplay = `${w > 0 && h > 0 ? aspectFraction + ' (' + aspectDecimal + ')' : '—'}`;
 
@@ -1858,6 +1858,24 @@ function getCompressOutputFormat(selectId) {
     return 'image/jpeg';
 }
 
+function getEffectiveTargetKB() {
+    const rawTarget = (document.getElementById('targetKB')?.value || '').trim();
+    let targetKB = rawTarget !== '' ? (parseFloat(rawTarget) || 0) : 0;
+    const rawMin = (document.getElementById('minKB')?.value || '').trim();
+    const minKB = rawMin !== '' ? (parseFloat(rawMin) || 0) : 0;
+    const rawMax = (document.getElementById('maxKB')?.value || '').trim();
+    const maxKB = rawMax !== '' ? (parseFloat(rawMax) || 0) : 0;
+
+    if (targetKB <= 0) {
+        if (maxKB > 0) targetKB = maxKB;
+        else if (minKB > 0) targetKB = minKB;
+    } else if (maxKB > 0 && maxKB < targetKB) {
+        targetKB = maxKB;
+    }
+    return targetKB;
+}
+window.getEffectiveTargetKB = getEffectiveTargetKB;
+
 function liveCompress(delayMs = 120) {
     scheduleEditorSessionSave('editor', 450);
     const snap = getCompressSourceImage();
@@ -1870,8 +1888,7 @@ function liveCompress(delayMs = 120) {
         if (reqId !== latestCompressReqId || sizeMode !== 'compress') return null;
 
         const fmt = getCompressOutputFormat('compFmt');
-        const rawTarget = (document.getElementById('targetKB').value || '').trim();
-        const targetKB = rawTarget !== '' ? (parseFloat(rawTarget) || 0) : 0;
+        const targetKB = getEffectiveTargetKB();
         const sliderQual = parseInt(document.getElementById('qualSlider').value, 10) / 100;
         const compDpi = parseInt(document.getElementById('compDpi')?.value, 10) || 300;
 
@@ -1957,8 +1974,7 @@ async function doCompress() {
     const reqId = ++latestCompressReqId;
     showEditorProgress(true);
     const fmt = getCompressOutputFormat('compFmt');
-    const rawTarget = (document.getElementById('targetKB').value || '').trim();
-    const targetKB = rawTarget !== '' ? (parseFloat(rawTarget) || 0) : 0;
+    const targetKB = getEffectiveTargetKB();
     const sliderQual = parseInt(document.getElementById('qualSlider').value, 10) / 100;
     const compDpi = parseInt(document.getElementById('compDpi').value, 10) || 300;
 
