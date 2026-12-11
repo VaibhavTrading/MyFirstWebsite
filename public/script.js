@@ -1499,52 +1499,55 @@ function assignCroppedToSide(side) {
 }
 
 document.getElementById('file-input').addEventListener('change', async function(e) {
-    if(e.target.files.length === 0) return;
+    if(!e.target.files.length) return;
     let files = Array.from(e.target.files); 
-    let filesProcessed = 0; 
-    let originalLength = imageArray.length;
     
     for (let file of files) {
-        if (file.type === "application/pdf") { 
-            await processPdfFile(file); 
-            filesProcessed++; 
-        } else {
-            await new Promise((resolve) => {
-                let reader = new FileReader();
-                reader.onload = function(event) {
-                    let img = new Image();
-                    img.onload = function() { 
-                        imageArray.push({ 
-                            id: Date.now() + Math.random(), 
-                            name: file.name, 
-                            element: img, 
-                            rotation: 0, 
-                            corners: null, 
-                            processedCanvas: null,
-                            contrast: 1.0,
-                            brightness: 0,
-                            saturation: 1.0,
-                            sharpness: 0,
-                            shadowRemoval: false,
-                            filterMode: 'GRAYSCALE'
-                        }); 
-                        resolve(); 
+        try {
+            if (file.type === "application/pdf") { 
+                await processPdfFile(file); 
+            } else {
+                await new Promise((resolve) => {
+                    let reader = new FileReader();
+                    reader.onload = function(event) {
+                        let img = new Image();
+                        img.onload = function() { 
+                            imageArray.push({ 
+                                id: Date.now() + Math.random(), 
+                                name: file.name, 
+                                element: img, 
+                                rotation: 0, 
+                                corners: null, 
+                                processedCanvas: null,
+                                contrast: 1.0,
+                                brightness: 0,
+                                saturation: 1.0,
+                                sharpness: 0,
+                                shadowRemoval: false,
+                                filterMode: 'GRAYSCALE'
+                            }); 
+                            resolve(); 
+                        };
+                        img.onerror = () => resolve();
+                        img.src = event.target.result;
                     };
-                    img.src = event.target.result;
-                };
-                reader.readAsDataURL(file);
-            });
-            filesProcessed++;
-        }
-        if(filesProcessed === files.length) { 
-            rebuildGalleryStrip(); 
-            if(activeIndex === -1 && imageArray.length > 0) {
-                setActiveImage(0);
+                    reader.onerror = () => resolve();
+                    reader.readAsDataURL(file);
+                });
             }
-            updateButtonStates(); 
-            saveStudioToDB(currentMode);
+        } catch (err) {
+            console.warn('File upload error:', err);
         }
+        await new Promise(r => setTimeout(r, 20));
     }
+    
+    rebuildGalleryStrip(); 
+    if(activeIndex === -1 && imageArray.length > 0) {
+        setActiveImage(0);
+    }
+    updateButtonStates(); 
+    saveStudioToDB(currentMode);
+    e.target.value = '';
 });
 
 async function processPdfFile(file) {
@@ -1593,7 +1596,7 @@ async function processPdfFile(file) {
                 let pdf = await loadingTask.promise;
                 for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
                     let page = await pdf.getPage(pageNum); 
-                    let viewport = page.getViewport({scale: 2.0});
+                    let viewport = page.getViewport({scale: 1.35});
                     let canvas = document.createElement('canvas'); 
                     canvas.width = viewport.width; 
                     canvas.height = viewport.height;
@@ -1618,14 +1621,17 @@ async function processPdfFile(file) {
                             }); 
                             imgResolve(); 
                         };
-                        img.src = canvas.toDataURL('image/jpeg', 0.95);
+                        img.onerror = () => imgResolve();
+                        img.src = canvas.toDataURL('image/jpeg', 0.90);
                     });
+                    await new Promise(r => setTimeout(r, 15));
                 }
             } catch (err) { 
                 console.error("PDF Processing Error:", err); 
             }
             resolve();
         };
+        reader.onerror = () => resolve();
         reader.readAsArrayBuffer(file);
     });
 }
