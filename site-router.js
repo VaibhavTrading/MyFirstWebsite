@@ -642,7 +642,20 @@
         }
     }
 
+    function isPreviewOrSandboxHost() {
+        try {
+            if (window.self !== window.top) return true;
+            const host = (window.location && window.location.hostname) || '';
+            if (!host || /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(host)) return true;
+            if (/\.(run\.app|googleusercontent\.com|scf\.usercontent\.goog)$/i.test(host)) return true;
+        } catch (_) {
+            return true;
+        }
+        return false;
+    }
+
     function initVisibleAds(rootEl) {
+        if (isPreviewOrSandboxHost()) return;
         const runInit = function () {
             const scope = rootEl || document;
             try {
@@ -755,9 +768,10 @@
             const fixedOverlays = document.querySelectorAll('div[style*="position: fixed"], div[style*="position:fixed"]');
             fixedOverlays.forEach(div => {
                 if (div.id && ['feature-lightbox-modal', 'confirmClearDataModal', 'dl-filename-modal', 'mobileNavDrawer'].includes(div.id)) return;
-                const rect = div.getBoundingClientRect();
-                if (rect.width >= window.innerWidth * 0.8 && rect.height >= window.innerHeight * 0.8) {
-                    if (div.style.background === 'transparent' || !div.textContent.trim() || div.style.pointerEvents === 'none') {
+                if (div.style.display === 'none') return;
+                if (div.style.background === 'transparent' || !div.textContent.trim() || div.style.pointerEvents === 'none') {
+                    const rect = div.getBoundingClientRect();
+                    if (rect.width >= window.innerWidth * 0.8 && rect.height >= window.innerHeight * 0.8) {
                         div.style.pointerEvents = 'none';
                         div.style.display = 'none';
                     }
@@ -987,10 +1001,12 @@
         const modal = document.getElementById('confirmClearDataModal');
         if (modal) {
             modal.style.display = 'flex';
-        } else {
-            if (confirm('Are you sure you want to delete all locally stored documents, ID cards, and editor projects from your browser? This action permanently removes local storage data.')) {
-                executeClearAllData();
-            }
+        } else if (typeof window.showStudioConfirm === 'function') {
+            window.showStudioConfirm(
+                'Clear All Local Data',
+                'Delete all locally stored documents, ID cards, and editor projects from this browser? This cannot be undone.',
+                executeClearAllData
+            );
         }
     }
 
@@ -1113,20 +1129,7 @@
 
         // Guard against stray third-party viewport locks without blocking active app modals
         ensureInteractiveViewport();
-        if (typeof MutationObserver === 'function' && document.body) {
-            let _lockCheckQueued = false;
-            const _lockObserver = new MutationObserver(function () {
-                if (_lockCheckQueued) return;
-                _lockCheckQueued = true;
-                setTimeout(function () {
-                    _lockCheckQueued = false;
-                    ensureInteractiveViewport();
-                }, 60);
-            });
-            _lockObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'inert', 'aria-hidden'] });
-            _lockObserver.observe(document.body, { attributes: true, attributeFilter: ['style', 'class', 'inert', 'aria-hidden'] });
-        }
-        [1800, 3600, 5500].forEach(function (delayMs) {
+        [1200, 3500].forEach(function (delayMs) {
             setTimeout(ensureInteractiveViewport, delayMs);
         });
 

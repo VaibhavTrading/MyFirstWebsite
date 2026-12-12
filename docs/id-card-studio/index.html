@@ -29,8 +29,23 @@
     <meta name="twitter:image" content="https://smartvletool.in/og-preview.jpg" />
     <meta name="twitter:image:alt" content="smartvletool.in – Free Online Image and PDF Tools" />
 
-    <!-- Google AdSense Auto Ads Script -->
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
+    <!-- Google AdSense Auto Ads Script (Deferred outside preview/sandbox iframes) -->
+    <script>
+    (function(){
+        var h = (window.location && window.location.hostname) || '';
+        var inFrame = false;
+        try { inFrame = (window.self !== window.top); } catch(e) { inFrame = true; }
+        var isPreview = inFrame || !h || /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(h) || /\.(run\.app|googleusercontent\.com|scf\.usercontent\.goog)$/i.test(h);
+        window.__svtAllowAds = !isPreview;
+        if (window.__svtAllowAds) {
+            var s = document.createElement('script');
+            s.async = true;
+            s.crossOrigin = 'anonymous';
+            s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895';
+            document.head.appendChild(s);
+        }
+    })();
+    </script>
     <meta name="google-adsense-account" content="ca-pub-7314046797237895">
 
     <!-- Schema.org Structured Data (JSON-LD) -->
@@ -221,7 +236,7 @@
                          data-ad-format="auto"
                          data-full-width-responsive="true"></ins>
                     <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
+                         (function(){if(!window.__svtAllowAds)return;var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
                     </script>
                 </div>
             </aside>
@@ -273,7 +288,7 @@
                      data-ad-format="auto"
                      data-full-width-responsive="true"></ins>
                 <script>
-                     (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
+                     (function(){if(!window.__svtAllowAds)return;var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
                 </script>
             </div>
         </div>
@@ -605,7 +620,7 @@
                          data-ad-format="auto"
                          data-full-width-responsive="true"></ins>
                     <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
+                         (function(){if(!window.__svtAllowAds)return;var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
                     </script>
                 </div>
             </aside>
@@ -800,7 +815,7 @@
                     <h3>1. Upload</h3>
                     <div class="upload-btn" onclick="document.getElementById('file-input').click()">
                         <span>Click or Drop Files</span>
-                        <input type="file" id="file-input" accept="image/*, application/pdf" multiple style="display:none">
+                        <input type="file" id="file-input" accept="image/*, application/pdf" multiple style="display:none" onclick="event.stopPropagation()" onchange="window.handleStudioFileInputChange && window.handleStudioFileInputChange(this)">
                     </div>
                     <div class="side-select-row" id="side-selector-container" style="display:none;">
                         <button class="btn-assign" id="btn-assign-left" onclick="assignCroppedToSide('left')">Send to Slot 1</button>
@@ -925,7 +940,7 @@
                         <h3>Upload or Drop Image Here</h3>
                         <p>Supports PNG, JPG, JPEG, WEBP, BMP, TIFF, SVG</p>
                         <button class="btn btn-purple" type="button">Select Image from Device</button>
-                        <input type="file" id="editorFileInput" accept="image/*" style="display:none" onchange="loadEditorImg(this)">
+                        <input type="file" id="editorFileInput" accept="image/*" style="display:none" onclick="event.stopPropagation()" onchange="loadEditorImg(this)">
                     </div>
 
                     <!-- Single High-Res Visual Preview Stage -->
@@ -995,7 +1010,7 @@
                             <h3>PDF & Images</h3>
                             <p style="margin-bottom:16px;">Upload PDF & image files to optimize, merge, or reorder</p>
                             <button class="btn btn-purple" type="button" style="margin: 0 auto;">Select Files</button>
-                            <input type="file" id="pdfFileInput" accept="application/pdf, image/*" multiple style="display:none" onchange="loadPDFOptFiles(this)">
+                            <input type="file" id="pdfFileInput" accept="application/pdf, image/*" multiple style="display:none" onclick="event.stopPropagation()" onchange="loadPDFOptFiles(this)">
                         </div>
 
                         <!-- 60/40 Split Workspace Container -->
@@ -1035,7 +1050,7 @@
                             <p style="margin-bottom:14px;">Select or drag a PDF document to apply custom text or logo watermarks directly in your browser.</p>
                             <button class="btn btn-purple" type="button" style="margin: 0 auto;" onclick="event.stopPropagation(); document.getElementById('pdfWmFileInput').click()">Select PDF Document</button>
                             <div style="margin-top:8px; font-size:11px; color:var(--text-muted); font-weight:600;">Local Browser Processing • Multi-Page Live Canvas</div>
-                            <input type="file" id="pdfWmFileInput" accept="application/pdf,.pdf" style="display:none" onchange="loadPdfWatermarkFile(this)">
+                            <input type="file" id="pdfWmFileInput" accept="application/pdf,.pdf" style="display:none" onclick="event.stopPropagation()" onchange="loadPdfWatermarkFile(this)">
                         </div>
 
                         <!-- Loading State -->

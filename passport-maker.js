@@ -49,6 +49,16 @@
     let _passportSaveTimer = null;
     const PASSPORT_SESSION_KEY = 'passport_active_session';
 
+    let passOrigObjUrl = null;
+    let passOrigBlob = null;
+
+    function revokePassportOrigObjUrl() {
+        if (passOrigObjUrl) {
+            try { URL.revokeObjectURL(passOrigObjUrl); } catch (_) {}
+            passOrigObjUrl = null;
+        }
+    }
+
     function passDataUrlToBlob(dataUrl) {
         if (!dataUrl || typeof dataUrl !== 'string') return null;
         try {
@@ -63,6 +73,16 @@
         } catch (_) {
             return null;
         }
+    }
+
+    async function passUrlToBlobAsync(url) {
+        if (!url || typeof url !== 'string') return null;
+        try {
+            const resp = await fetch(url);
+            if (resp.ok) return await resp.blob();
+        } catch (_) {}
+        if (url.startsWith('data:')) return passDataUrlToBlob(url);
+        return null;
     }
 
     function passBlobToDataUrl(blob) {
@@ -189,7 +209,9 @@
         }
         try {
             const rawUrl = passOrigDataUrl || passImg.src;
-            const origBlob = passDataUrlToBlob(rawUrl);
+            const origBlob = (passOrigBlob instanceof Blob)
+                ? passOrigBlob
+                : await passUrlToBlobAsync(rawUrl);
             const maskBlob = passSubjectMask ? await passCanvasToBlob(passSubjectMask, 'image/png') : null;
             const customUnit = document.getElementById('passCustomUnit')?.value || prevCustomUnit || 'cm';
             const customW = document.getElementById('passCustomW')?.value || '';
@@ -576,55 +598,141 @@
     }
 
     /**
-     * 1. Load Portrait Image from File Input or Drag-and-Drop
+     * 1. Load Portrait Image from File Input or Drag-and-Drop (Normalized to prevent UI hangs)
      */
+    const MAX_PASSPORT_INPUT_DIM = 2000;
+
+    function applyLoadedPassportImg(img, sourceUrl, sourceBlob, sourceLabel) {
+        passOrigDataUrl = sourceUrl;
+        passOrigBlob = sourceBlob || null;
+        passImg = img;
+        passSubjectMask = null;
+        passRotationDeg = 0;
+        passFlipH = false;
+        passZoom = 1.0;
+        passOffsetX = 0;
+        passOffsetY = 0;
+
+        document.querySelectorAll('#passportUploadZone').forEach(el => el.style.display = 'none');
+        document.querySelectorAll('#passportSinglePreview').forEach(el => el.style.display = 'flex');
+
+        syncFramingControls();
+        syncAdjustmentSliders();
+        updateHeaderActionsVisibility();
+        updatePassportInfoCluster();
+        renderPassportCanvas();
+        schedulePassportSave(200);
+        if (sourceLabel && sourceLabel !== 'device') {
+            showPassportToast(`Loaded photo from ${sourceLabel}! Drag to position or crop.`);
+        } else {
+            showPassportToast(
+                passDragLocked
+                    ? 'Portrait photo loaded! Image drag is currently locked.'
+                    : 'Portrait photo loaded! Drag photo on canvas to position.'
+            );
+        }
+    }
+
     function loadPassportImage(input) {
         let file = null;
-        if (input instanceof File) {
+        if (input instanceof File || input instanceof Blob) {
             file = input;
         } else if (input && input.files && input.files[0]) {
             file = input.files[0];
         }
         if (!file) return;
 
-        const reader = new FileReader();
-        reader.onload = function (e) {
-            loadPassportFromDataUrl(e.target.result, 'device');
+        const rawObjUrl = URL.createObjectURL(file);
+        const probeImg = new Image();
+        probeImg.onload = function () {
+            const natW = probeImg.naturalWidth || probeImg.width || 1;
+            const natH = probeImg.naturalHeight || probeImg.height || 1;
+            const maxDim = Math.max(natW, natH);
+
+            if (maxDim <= MAX_PASSPORT_INPUT_DIM) {
+                revokePassportOrigObjUrl();
+                passOrigObjUrl = rawObjUrl;
+                applyLoadedPassportImg(probeImg, rawObjUrl, file, 'device');
+                return;
+            }
+
+            const scale = MAX_PASSPORT_INPUT_DIM / maxDim;
+            const dstW = Math.max(1, Math.round(natW * scale));
+            const dstH = Math.max(1, Math.round(natH * scale));
+            const normCanvas = document.createElement('canvas');
+            normCanvas.width = dstW;
+            normCanvas.height = dstH;
+            const ctx = normCanvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, dstW, dstH);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(probeImg, 0, 0, dstW, dstH);
+            URL.revokeObjectURL(rawObjUrl);
+
+            normCanvas.toBlob((normBlob) => {
+                normCanvas.width = 1;
+                normCanvas.height = 1;
+                if (!normBlob) {
+                    showPassportToast('Could not process this image.', false);
+                    return;
+                }
+                revokePassportOrigObjUrl();
+                const normUrl = URL.createObjectURL(normBlob);
+                passOrigObjUrl = normUrl;
+                const finalImg = new Image();
+                finalImg.onload = () => applyLoadedPassportImg(finalImg, normUrl, normBlob, 'device');
+                finalImg.onerror = () => showPassportToast('Failed to load processed image.', false);
+                finalImg.src = normUrl;
+            }, 'image/jpeg', 0.94);
         };
-        reader.readAsDataURL(file);
+        probeImg.onerror = function () {
+            URL.revokeObjectURL(rawObjUrl);
+            showPassportToast('Failed to decode this portrait photo.', false);
+        };
+        probeImg.src = rawObjUrl;
     }
 
     function loadPassportFromDataUrl(dataUrl, sourceLabel) {
         if (!dataUrl) return;
         const img = new Image();
         img.onload = function () {
-            passOrigDataUrl = dataUrl;
-            passImg = img;
-            passSubjectMask = null;
-            passRotationDeg = 0;
-            passFlipH = false;
-            passZoom = 1.0;
-            passOffsetX = 0;
-            passOffsetY = 0;
-
-            document.querySelectorAll('#passportUploadZone').forEach(el => el.style.display = 'none');
-            document.querySelectorAll('#passportSinglePreview').forEach(el => el.style.display = 'flex');
-
-            syncFramingControls();
-            syncAdjustmentSliders();
-            updateHeaderActionsVisibility();
-            updatePassportInfoCluster();
-            renderPassportCanvas();
-            schedulePassportSave(80);
-            if (sourceLabel && sourceLabel !== 'device') {
-                showPassportToast(`Loaded photo from ${sourceLabel}! Drag to position or crop.`);
-            } else {
-                showPassportToast(
-                    passDragLocked
-                        ? 'Portrait photo loaded! Image drag is currently locked.'
-                        : 'Portrait photo loaded! Drag photo on canvas to position.'
-                );
+            const natW = img.naturalWidth || img.width || 1;
+            const natH = img.naturalHeight || img.height || 1;
+            const maxDim = Math.max(natW, natH);
+            if (maxDim <= MAX_PASSPORT_INPUT_DIM) {
+                revokePassportOrigObjUrl();
+                applyLoadedPassportImg(img, dataUrl, null, sourceLabel);
+                return;
             }
+            const scale = MAX_PASSPORT_INPUT_DIM / maxDim;
+            const dstW = Math.max(1, Math.round(natW * scale));
+            const dstH = Math.max(1, Math.round(natH * scale));
+            const c = document.createElement('canvas');
+            c.width = dstW;
+            c.height = dstH;
+            const cx = c.getContext('2d');
+            cx.fillStyle = '#ffffff';
+            cx.fillRect(0, 0, dstW, dstH);
+            cx.imageSmoothingEnabled = true;
+            cx.imageSmoothingQuality = 'high';
+            cx.drawImage(img, 0, 0, dstW, dstH);
+            c.toBlob((blob) => {
+                c.width = 1;
+                c.height = 1;
+                if (!blob) {
+                    revokePassportOrigObjUrl();
+                    applyLoadedPassportImg(img, dataUrl, null, sourceLabel);
+                    return;
+                }
+                revokePassportOrigObjUrl();
+                const objUrl = URL.createObjectURL(blob);
+                passOrigObjUrl = objUrl;
+                const scaledImg = new Image();
+                scaledImg.onload = () => applyLoadedPassportImg(scaledImg, objUrl, blob, sourceLabel);
+                scaledImg.onerror = () => applyLoadedPassportImg(img, dataUrl, null, sourceLabel);
+                scaledImg.src = objUrl;
+            }, 'image/jpeg', 0.94);
         };
         img.src = dataUrl;
     }
@@ -986,6 +1094,7 @@
     /**
      * 4. Update Adjustments (Brightness, Contrast, Midtones/Gamma, RGB Channels)
      */
+    let _passAdjRafId = null;
     function updatePassportAdjustments() {
         const br = document.getElementById('passBrSlider')?.value || 100;
         const ct = document.getElementById('passCtSlider')?.value || 100;
@@ -1002,9 +1111,14 @@
         document.querySelectorAll('#passGVal').forEach(el => el.textContent = fmtSigned(g));
         document.querySelectorAll('#passBVal').forEach(el => el.textContent = fmtSigned(b));
 
-        renderPassportCanvas();
+        if (!_passAdjRafId) {
+            _passAdjRafId = requestAnimationFrame(() => {
+                _passAdjRafId = null;
+                renderPassportCanvas();
+            });
+        }
         if (!_restoringPassportSession && passImg) {
-            schedulePassportSave(180);
+            schedulePassportSave(240);
         }
     }
 
@@ -1380,8 +1494,16 @@
     /**
      * Render full-resolution master passport photo into an arbitrary target canvas
      */
-    function composeMasterPhotoCanvas(targetCanvas, includeInnerBorder) {
+    function composeMasterPhotoCanvas(targetCanvas, includeInnerBorder, previewMaxDim) {
         computeMasterRenderDimensions();
+
+        let renderW = passTargetW;
+        let renderH = passTargetH;
+        if (previewMaxDim && previewMaxDim > 0 && Math.max(renderW, renderH) > previewMaxDim) {
+            const pScale = previewMaxDim / Math.max(renderW, renderH);
+            renderW = Math.max(80, Math.round(renderW * pScale));
+            renderH = Math.max(80, Math.round(renderH * pScale));
+        }
 
         const baseSrc = passSubjectMask || passImg;
         const oriented = getOrientedSource(baseSrc);
@@ -1393,25 +1515,25 @@
         const gShift = parseInt(document.getElementById('passGSlider')?.value || 0, 10);
         const bShift = parseInt(document.getElementById('passBSlider')?.value || 0, 10);
 
-        const baseScale = Math.max(passTargetW / oriented.w, passTargetH / oriented.h);
+        const baseScale = Math.max(renderW / oriented.w, renderH / oriented.h);
         const drawW = oriented.w * baseScale * passZoom;
         const drawH = oriented.h * baseScale * passZoom;
-        const offsetPxX = (passOffsetX / 100) * (passTargetW * 0.6);
-        const offsetPxY = (passOffsetY / 100) * (passTargetH * 0.6);
-        const drawX = (passTargetW - drawW) / 2 + offsetPxX;
-        const drawY = (passTargetH - drawH) / 2 + offsetPxY;
+        const offsetPxX = (passOffsetX / 100) * (renderW * 0.6);
+        const offsetPxY = (passOffsetY / 100) * (renderH * 0.6);
+        const drawX = (renderW - drawW) / 2 + offsetPxX;
+        const drawY = (renderH - drawH) / 2 + offsetPxY;
 
         const hasGamma = Math.abs(gamma - 1.0) > 0.005;
         const hasRgbShift = (rShift !== 0 || gShift !== 0 || bShift !== 0);
 
         // Render foreground on transparent offscreen canvas so gamma & RGB never tint background color
         const fgCanvas = document.createElement('canvas');
-        fgCanvas.width = passTargetW;
-        fgCanvas.height = passTargetH;
+        fgCanvas.width = renderW;
+        fgCanvas.height = renderH;
         const fgCtx = fgCanvas.getContext('2d', { willReadFrequently: (hasGamma || hasRgbShift) });
         fgCtx.save();
         fgCtx.imageSmoothingEnabled = true;
-        fgCtx.imageSmoothingQuality = 'high';
+        fgCtx.imageSmoothingQuality = previewMaxDim ? 'medium' : 'high';
         fgCtx.filter = `brightness(${br}) contrast(${ct})`;
         fgCtx.drawImage(oriented.el, drawX, drawY, drawW, drawH);
         fgCtx.restore();
@@ -1426,7 +1548,7 @@
                 }
             }
 
-            const imgData = fgCtx.getImageData(0, 0, passTargetW, passTargetH);
+            const imgData = fgCtx.getImageData(0, 0, renderW, renderH);
             const d = imgData.data;
             for (let i = 0; i < d.length; i += 4) {
                 if (d[i + 3] > 0) {
@@ -1447,21 +1569,28 @@
         }
 
         const ctx = targetCanvas.getContext('2d');
-        targetCanvas.width = passTargetW;
-        targetCanvas.height = passTargetH;
+        targetCanvas.width = renderW;
+        targetCanvas.height = renderH;
 
         ctx.fillStyle = passBgColor;
-        ctx.fillRect(0, 0, passTargetW, passTargetH);
+        ctx.fillRect(0, 0, renderW, renderH);
 
         ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
+        ctx.imageSmoothingQuality = previewMaxDim ? 'medium' : 'high';
         ctx.drawImage(fgCanvas, 0, 0);
 
+        fgCanvas.width = 1;
+        fgCanvas.height = 1;
+        if (oriented.el !== baseSrc && oriented.el && oriented.el.tagName === 'CANVAS') {
+            oriented.el.width = 1;
+            oriented.el.height = 1;
+        }
+
         if (includeInnerBorder) {
-            const borderPx = Math.max(2, Math.round(Math.min(passTargetW, passTargetH) * 0.004));
+            const borderPx = Math.max(2, Math.round(Math.min(renderW, renderH) * 0.004));
             ctx.strokeStyle = '#cbd5e1';
             ctx.lineWidth = borderPx;
-            ctx.strokeRect(borderPx / 2, borderPx / 2, passTargetW - borderPx, passTargetH - borderPx);
+            ctx.strokeRect(borderPx / 2, borderPx / 2, renderW - borderPx, renderH - borderPx);
         }
     }
 
@@ -1479,7 +1608,7 @@
 
         const canvasList = document.querySelectorAll('#passportCanvas');
         canvasList.forEach(canvas => {
-            composeMasterPhotoCanvas(canvas, false);
+            composeMasterPhotoCanvas(canvas, false, 520);
         });
 
         applyStaticPreviewDisplaySize();
@@ -1852,12 +1981,14 @@
             showPassportToast('Please upload a portrait photo first.', false);
             return;
         }
-        const canvas = document.getElementById('passportCanvas');
-        if (!canvas) return;
+        const highResCanvas = getHighResBorderlessPhotoCanvas();
+        if (!highResCanvas) return;
 
         const link = document.createElement('a');
         link.download = `passport_photo_${passTargetW}x${passTargetH}.jpg`;
-        link.href = canvas.toDataURL('image/jpeg', 0.98);
+        link.href = highResCanvas.toDataURL('image/jpeg', 0.98);
+        highResCanvas.width = 1;
+        highResCanvas.height = 1;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -2001,6 +2132,9 @@
             return sheetCanvas;
         });
 
+        photoCanvas.width = 1;
+        photoCanvas.height = 1;
+
         return { layout, renderedPages };
     }
 
@@ -2022,6 +2156,8 @@
             const suffix = result.renderedPages.length > 1 ? `_page${idx + 1}` : '';
             link.download = `passport_sheet_${paperKey}_${count}up${suffix}_hd.jpg`;
             link.href = sheetCanvas.toDataURL('image/jpeg', 0.98);
+            sheetCanvas.width = 1;
+            sheetCanvas.height = 1;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
@@ -2160,6 +2296,8 @@
         const photoCanvas = getHighResBorderlessPhotoCanvas();
 
         const pdfBlob = buildVectorSheetPdfBlob(photoCanvas, layout);
+        photoCanvas.width = 1;
+        photoCanvas.height = 1;
         const url = URL.createObjectURL(pdfBlob);
 
         const link = document.createElement('a');
@@ -2183,6 +2321,8 @@
         }
         const photoCanvas = getHighResBorderlessPhotoCanvas();
         const dataUrl = photoCanvas.toDataURL('image/jpeg', 0.98);
+        photoCanvas.width = 1;
+        photoCanvas.height = 1;
         const tool = targetTool || 'compress';
         const isPdfTarget = (tool === 'img2pdf' || tool === 'pdfcompress');
         const targetRoute = tool === 'img2pdf'
@@ -2351,8 +2491,10 @@
     }
 
     function resetPassportMaker() {
+        revokePassportOrigObjUrl();
         passImg = null;
         passOrigDataUrl = null;
+        passOrigBlob = null;
         passSubjectMask = null;
         passBgColor = 'rgb(241, 245, 249)';
         passZoom = 1.0;

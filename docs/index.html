@@ -29,8 +29,23 @@
     <meta name="twitter:image" content="https://smartvletool.in/og-preview.jpg" />
     <meta name="twitter:image:alt" content="smartvletool.in – Free Online Image and PDF Tools" />
 
-    <!-- Google AdSense Auto Ads Script -->
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895" crossorigin="anonymous"></script>
+    <!-- Google AdSense Auto Ads Script (Deferred outside preview/sandbox iframes) -->
+    <script>
+    (function(){
+        var h = (window.location && window.location.hostname) || '';
+        var inFrame = false;
+        try { inFrame = (window.self !== window.top); } catch(e) { inFrame = true; }
+        var isPreview = inFrame || !h || /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(h) || /\.(run\.app|googleusercontent\.com|scf\.usercontent\.goog)$/i.test(h);
+        window.__svtAllowAds = !isPreview;
+        if (window.__svtAllowAds) {
+            var s = document.createElement('script');
+            s.async = true;
+            s.crossOrigin = 'anonymous';
+            s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7314046797237895';
+            document.head.appendChild(s);
+        }
+    })();
+    </script>
     <meta name="google-adsense-account" content="ca-pub-7314046797237895">
 
     <!-- Schema.org Structured Data (JSON-LD) -->
@@ -204,7 +219,7 @@
                          data-ad-format="auto"
                          data-full-width-responsive="true"></ins>
                     <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
+                         (function(){if(!window.__svtAllowAds)return;var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
                     </script>
                 </div>
             </aside>
@@ -743,7 +758,7 @@
                      data-ad-format="auto"
                      data-full-width-responsive="true"></ins>
                 <script>
-                     (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
+                     (function(){if(!window.__svtAllowAds)return;var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
                 </script>
             </div>
         </div>
@@ -884,7 +899,7 @@
                      data-ad-format="auto"
                      data-full-width-responsive="true"></ins>
                 <script>
-                     (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
+                     (function(){if(!window.__svtAllowAds)return;var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
                 </script>
             </div>
         </div>
@@ -899,7 +914,7 @@
                          data-ad-format="auto"
                          data-full-width-responsive="true"></ins>
                     <script>
-                         (function(){var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
+                         (function(){if(!window.__svtAllowAds)return;var s=document.currentScript,el=s&&s.previousElementSibling;if(!el||!el.classList.contains("adsbygoogle")||el.hasAttribute("data-monu-ad-pushed")||el.hasAttribute("data-adsbygoogle-status"))return;if(el.closest(".hidden,.page-view.hidden"))return;var p=el.parentElement,w=Math.floor((el.getBoundingClientRect&&el.getBoundingClientRect().width)||el.offsetWidth||0),pw=p?Math.floor((p.getBoundingClientRect&&p.getBoundingClientRect().width)||p.clientWidth||0):0;if(el.offsetParent!==null&&w>0&&pw>0){el.setAttribute("data-monu-ad-pushed","1");try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}}})();
                     </script>
                 </div>
             </aside>

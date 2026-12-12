@@ -27,12 +27,141 @@ let idSlotGeometry = { slot1: null, slot2: null }; // Cached coordinates of slot
 let tempCurrentCroppedCanvas = null;
 function isValidCornerQuad(c) {
     if (!c || !c.tl || !c.tr || !c.br || !c.bl) return false;
-    let topW = Math.hypot((c.tr.x || 0) - (c.tl.x || 0), (c.tr.y || 0) - (c.tl.y || 0));
-    let botW = Math.hypot((c.br.x || 0) - (c.bl.x || 0), (c.br.y || 0) - (c.bl.y || 0));
-    let leftH = Math.hypot((c.bl.x || 0) - (c.tl.x || 0), (c.bl.y || 0) - (c.tl.y || 0));
-    let rightH = Math.hypot((c.br.x || 0) - (c.tr.x || 0), (c.br.y || 0) - (c.tr.y || 0));
-    return (topW > 10 || botW > 10) && (leftH > 10 || rightH > 10);
+    const pts = [c.tl, c.tr, c.br, c.bl];
+    for (let i = 0; i < 4; i++) {
+        if (!isFinite(pts[i].x) || !isFinite(pts[i].y)) return false;
+    }
+    const topW = Math.hypot(c.tr.x - c.tl.x, c.tr.y - c.tl.y);
+    const botW = Math.hypot(c.br.x - c.bl.x, c.br.y - c.bl.y);
+    const leftH = Math.hypot(c.bl.x - c.tl.x, c.bl.y - c.tl.y);
+    const rightH = Math.hypot(c.br.x - c.tr.x, c.br.y - c.tr.y);
+    if ((topW <= 12 && botW <= 12) || (leftH <= 12 && rightH <= 12)) return false;
+
+    // Ensure quad is strictly convex and non-degenerate (no crossed edges / colinear points)
+    let sign = 0;
+    let area2 = 0;
+    for (let i = 0; i < 4; i++) {
+        const p0 = pts[i];
+        const p1 = pts[(i + 1) % 4];
+        const p2 = pts[(i + 2) % 4];
+        const cross = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
+        if (Math.abs(cross) < 1e-3) return false;
+        const curSign = cross > 0 ? 1 : -1;
+        if (sign === 0) sign = curSign;
+        else if (sign !== curSign) return false;
+        area2 += p0.x * p1.y - p1.x * p0.y;
+    }
+    return Math.abs(area2) * 0.5 >= 100;
 }
+
+function showStudioNotice(message, type = 'info') {
+    if (typeof document === 'undefined' || !document.body) return;
+    let el = document.getElementById('svt-studio-toast');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'svt-studio-toast';
+        el.setAttribute('role', 'status');
+        el.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:10050;max-width:min(380px,calc(100vw - 32px));padding:11px 16px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 10px 28px rgba(15,23,42,0.18);transition:opacity 0.2s ease,transform 0.2s ease;pointer-events:auto;';
+        document.body.appendChild(el);
+    }
+    if (type === 'err' || type === 'error') {
+        el.style.background = '#991b1b';
+        el.style.color = '#ffffff';
+        el.style.border = '1px solid #fecaca';
+    } else if (type === 'ok' || type === 'success') {
+        el.style.background = '#065f46';
+        el.style.color = '#ffffff';
+        el.style.border = '1px solid #a7f3d0';
+    } else {
+        el.style.background = '#1e293b';
+        el.style.color = '#ffffff';
+        el.style.border = '1px solid #475569';
+    }
+    el.textContent = String(message || '');
+    el.style.opacity = '1';
+    el.style.transform = 'translateY(0)';
+    el.style.display = 'block';
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => { if (el.style.opacity === '0') el.style.display = 'none'; }, 220);
+    }, 3800);
+}
+window.showStudioNotice = showStudioNotice;
+
+function promptStudioTextDialog(title, subtitle, defaultValue = '', isPassword = false) {
+    return new Promise((resolve) => {
+        if (typeof document === 'undefined' || !document.body) {
+            resolve(null);
+            return;
+        }
+        const existing = document.getElementById('svt-inline-prompt-modal');
+        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+        const backdrop = document.createElement('div');
+        backdrop.id = 'svt-inline-prompt-modal';
+        backdrop.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,0.52);display:flex;align-items:center;justify-content:center;padding:16px;';
+
+        const card = document.createElement('div');
+        card.style.cssText = 'width:100%;max-width:400px;background:#ffffff;border-radius:12px;padding:18px 20px;box-shadow:0 20px 50px rgba(15,23,42,0.28);border:1px solid #e2e8f0;';
+
+        const h = document.createElement('h3');
+        h.style.cssText = 'margin:0 0 6px 0;font-size:15px;font-weight:800;color:#0f172a;';
+        h.textContent = title || 'Input Required';
+
+        const p = document.createElement('p');
+        p.style.cssText = 'margin:0 0 12px 0;font-size:12.5px;color:#475569;line-height:1.45;white-space:pre-line;';
+        p.textContent = subtitle || '';
+
+        const inp = document.createElement('input');
+        inp.type = isPassword ? 'password' : 'text';
+        inp.value = defaultValue || '';
+        inp.autocomplete = 'off';
+        inp.style.cssText = 'width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1;font-size:13.5px;margin-bottom:14px;outline:none;';
+
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;';
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.style.cssText = 'padding:7px 14px;border-radius:7px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;font-size:12.5px;font-weight:600;cursor:pointer;';
+
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.textContent = 'Continue';
+        okBtn.style.cssText = 'padding:7px 14px;border-radius:7px;border:none;background:#4338ca;color:#ffffff;font-size:12.5px;font-weight:700;cursor:pointer;';
+
+        let settled = false;
+        const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+            resolve(val);
+        };
+
+        cancelBtn.onclick = () => finish(null);
+        okBtn.onclick = () => finish(inp.value);
+        inp.onkeydown = (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); finish(inp.value); }
+            else if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+        };
+        backdrop.onclick = (e) => {
+            if (e.target === backdrop) finish(null);
+        };
+
+        actions.appendChild(cancelBtn);
+        actions.appendChild(okBtn);
+        card.appendChild(h);
+        if (subtitle) card.appendChild(p);
+        card.appendChild(inp);
+        card.appendChild(actions);
+        backdrop.appendChild(card);
+        document.body.appendChild(backdrop);
+        setTimeout(() => { try { inp.focus(); inp.select(); } catch (_) {} }, 20);
+    });
+}
+window.promptStudioTextDialog = promptStudioTextDialog;
 let corners = { tl: {x:0, y:0}, tr: {x:100, y:0}, br: {x:100, y:100}, bl: {x:0, y:100} };
 let zoomSrc = 1.0, panSrc = { x: 0, y: 0 };
 let zoomDst = 1.0, panDst = { x: 0, y: 0 };
@@ -404,11 +533,7 @@ function ensureOpenCvForActiveStudio() {
         showOpenCvStatusBanner('timeout');
         return;
     }
-    whenOpenCvReady(() => {
-        if (isOpenCvStudioActive() && typeof activeIndex !== 'undefined' && activeIndex !== -1) {
-            processImageTransform();
-        }
-    }, { onlyIfRequired: true });
+    scheduleOpenCvWarmup(240);
 }
 
 window.retryOpenCvLoad = function () {
@@ -468,10 +593,28 @@ window.retryOpenCvLoad = function () {
 };
 
 let studioSessionToken = 0;
+let fullResTransformTimer = null;
+let cvDownloadTimer = null;
 
-function scheduleLiveTransform(delay = 80) {
+function scheduleOpenCvWarmup(delay = 240) {
+    if (isOpenCvAvailable() || cvLoadStarted || !isOpenCvStudioActive()) return;
+    if (typeof window !== 'undefined' && window._cvLoadError === true) return;
+    clearTimeout(cvDownloadTimer);
+    cvDownloadTimer = setTimeout(() => {
+        if (!isOpenCvStudioActive() || isOpenCvAvailable() || cvLoadStarted) return;
+        whenOpenCvReady(() => {
+            if (isOpenCvStudioActive() && activeIndex !== -1) {
+                scheduleLiveTransform(40, { isLive: false });
+            }
+        }, { onlyIfRequired: true });
+    }, delay);
+}
+
+function scheduleLiveTransform(delay = 80, opts) {
     if (activeIndex === -1) return;
+    const isLive = !!(opts && opts.isLive);
     clearTimeout(transformTimer);
+    clearTimeout(fullResTransformTimer);
     const token = studioSessionToken;
     const mode = currentMode;
     transformTimer = setTimeout(() => {
@@ -479,7 +622,13 @@ function scheduleLiveTransform(delay = 80) {
         liveTransformFrame = requestAnimationFrame(() => { 
             liveTransformFrame = null; 
             if (token !== studioSessionToken || mode !== currentMode) return;
-            processImageTransform(); 
+            processImageTransform({ isLive });
+            if (isLive && isOpenCvAvailable()) {
+                fullResTransformTimer = setTimeout(() => {
+                    if (token !== studioSessionToken || mode !== currentMode || activeHandle) return;
+                    processImageTransform({ isLive: false });
+                }, 320);
+            }
         });
     }, delay);
 }
@@ -661,7 +810,7 @@ function createCanvasFromDataUrl(dataUrl) {
 }
 
 let studioDBSaveTimer = null;
-function scheduleStudioDBSave(delay = 500) {
+function scheduleStudioDBSave(delay = 1000) {
     clearTimeout(studioDBSaveTimer);
     studioDBSaveTimer = setTimeout(() => {
         saveStudioToDB(currentMode);
@@ -676,58 +825,60 @@ async function saveStudioToDB(modeToSave) {
     try {
         await window.DocIDStudioDB.init();
         const serializedImages = (imageArray || []).map(serializeImageItem).filter(Boolean);
-        const docPayload = {
-            id: 'session',
-            images: serializedImages,
-            activeIndex: activeIndex,
-            corners: corners,
-            filterMode: filterMode,
-            shadowRemovalActive: shadowRemovalActive,
-            contrast: docStudioState.contrast,
-            brightness: docStudioState.brightness,
-            saturation: docStudioState.saturation,
-            sharpness: docStudioState.sharpness,
-            rotation: docStudioState.rotation,
-            zoomSrc: docStudioState.zoomSrc,
-            panSrc: docStudioState.panSrc,
-            zoomDst: docStudioState.zoomDst,
-            panDst: docStudioState.panDst,
-            updatedAt: Date.now()
-        };
-        await window.DocIDStudioDB.put('documentData', docPayload);
-
-        const serializedBuckets = (idStudioState.bucketPairs || []).map(b => ({
-            id: b.id,
-            leftData: b.left ? b.left.toDataURL('image/png') : null,
-            rightData: b.right ? b.right.toDataURL('image/png') : null
-        }));
-        const idPayload = {
-            id: 'session',
-            images: serializedImages,
-            activeIndex: activeIndex,
-            corners: corners,
-            filterMode: filterMode,
-            shadowRemovalActive: shadowRemovalActive,
-            contrast: idStudioState.contrast,
-            brightness: idStudioState.brightness,
-            saturation: idStudioState.saturation,
-            sharpness: idStudioState.sharpness,
-            rotation: idStudioState.rotation,
-            idLeftDataUrl: idStudioState.idLeftCanvas ? idStudioState.idLeftCanvas.toDataURL('image/png') : null,
-            idRightDataUrl: idStudioState.idRightCanvas ? idStudioState.idRightCanvas.toDataURL('image/png') : null,
-            activeSlot: idStudioState.activeSlot,
-            idSlotGeometry: idStudioState.idSlotGeometry,
-            bucketPairs: serializedBuckets,
-            activeBucketIdx: idStudioState.activeBucketIdx,
-            idOrientation: idStudioState.idOrientation,
-            checkCropMarks: idStudioState.checkCropMarks,
-            zoomSrc: idStudioState.zoomSrc,
-            panSrc: idStudioState.panSrc,
-            zoomDst: idStudioState.zoomDst,
-            panDst: idStudioState.panDst,
-            updatedAt: Date.now()
-        };
-        await window.DocIDStudioDB.put('idCardData', idPayload);
+        if (targetMode === 'DOC') {
+            const docPayload = {
+                id: 'session',
+                images: serializedImages,
+                activeIndex: activeIndex,
+                corners: corners,
+                filterMode: filterMode,
+                shadowRemovalActive: shadowRemovalActive,
+                contrast: docStudioState.contrast,
+                brightness: docStudioState.brightness,
+                saturation: docStudioState.saturation,
+                sharpness: docStudioState.sharpness,
+                rotation: docStudioState.rotation,
+                zoomSrc: docStudioState.zoomSrc,
+                panSrc: docStudioState.panSrc,
+                zoomDst: docStudioState.zoomDst,
+                panDst: docStudioState.panDst,
+                updatedAt: Date.now()
+            };
+            await window.DocIDStudioDB.put('documentData', docPayload);
+        } else if (targetMode === 'ID') {
+            const serializedBuckets = (idStudioState.bucketPairs || []).map(b => ({
+                id: b.id,
+                leftData: b.left ? b.left.toDataURL('image/jpeg', 0.88) : null,
+                rightData: b.right ? b.right.toDataURL('image/jpeg', 0.88) : null
+            }));
+            const idPayload = {
+                id: 'session',
+                images: serializedImages,
+                activeIndex: activeIndex,
+                corners: corners,
+                filterMode: filterMode,
+                shadowRemovalActive: shadowRemovalActive,
+                contrast: idStudioState.contrast,
+                brightness: idStudioState.brightness,
+                saturation: idStudioState.saturation,
+                sharpness: idStudioState.sharpness,
+                rotation: idStudioState.rotation,
+                idLeftDataUrl: idStudioState.idLeftCanvas ? idStudioState.idLeftCanvas.toDataURL('image/jpeg', 0.9) : null,
+                idRightDataUrl: idStudioState.idRightCanvas ? idStudioState.idRightCanvas.toDataURL('image/jpeg', 0.9) : null,
+                activeSlot: idStudioState.activeSlot,
+                idSlotGeometry: idStudioState.idSlotGeometry,
+                bucketPairs: serializedBuckets,
+                activeBucketIdx: idStudioState.activeBucketIdx,
+                idOrientation: idStudioState.idOrientation,
+                checkCropMarks: idStudioState.checkCropMarks,
+                zoomSrc: idStudioState.zoomSrc,
+                panSrc: idStudioState.panSrc,
+                zoomDst: idStudioState.zoomDst,
+                panDst: idStudioState.panDst,
+                updatedAt: Date.now()
+            };
+            await window.DocIDStudioDB.put('idCardData', idPayload);
+        }
     } catch (err) {
         if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
             console.warn('saveStudioToDB quota exceeded — keeping in-memory workspace intact.');
@@ -738,199 +889,221 @@ async function saveStudioToDB(modeToSave) {
 }
 
 let dbLoaded = false;
+let _dbLoadPromise = null;
 async function loadStudioFromDB() {
     if (dbLoaded) return;
-    try {
-        await window.DocIDStudioDB.init();
-
-        const docData = await window.DocIDStudioDB.get('documentData', 'session');
-        const idData = await window.DocIDStudioDB.get('idCardData', 'session');
-
-        if (docData) {
-            if (docData.contrast !== undefined) docStudioState.contrast = docData.contrast;
-            if (docData.brightness !== undefined) docStudioState.brightness = docData.brightness;
-            if (docData.saturation !== undefined) docStudioState.saturation = docData.saturation;
-            if (docData.sharpness !== undefined) docStudioState.sharpness = docData.sharpness;
-            if (docData.rotation !== undefined) docStudioState.rotation = docData.rotation;
-            if (docData.filterMode) docStudioState.filterMode = docData.filterMode;
-            if (docData.shadowRemovalActive !== undefined) docStudioState.shadowRemovalActive = !!docData.shadowRemovalActive;
-            if (docData.zoomSrc !== undefined) docStudioState.zoomSrc = docData.zoomSrc;
-            if (docData.panSrc) docStudioState.panSrc = docData.panSrc;
-            if (docData.zoomDst !== undefined) docStudioState.zoomDst = docData.zoomDst;
-            if (docData.panDst) docStudioState.panDst = docData.panDst;
-            if (docData.corners) docStudioState.corners = docData.corners;
-            if (docData.activeIndex !== undefined) docStudioState.activeIndex = docData.activeIndex;
-        }
-
-        let restoredImages = [];
-        const sourceData = (currentMode === 'ID' && idData && Array.isArray(idData.images) && idData.images.length > 0)
-            ? idData
-            : ((docData && Array.isArray(docData.images) && docData.images.length > 0)
-                ? docData
-                : (idData && Array.isArray(idData.images) && idData.images.length > 0 ? idData : null));
-
-        if (sourceData && Array.isArray(sourceData.images)) {
-            for (const item of sourceData.images) {
-                const imgObj = await deserializeImageItem(item);
-                if (imgObj) restoredImages.push(imgObj);
-            }
-        }
-        if (restoredImages.length > 0) {
-            imageArray = imageArray.length > 0 ? restoredImages.concat(imageArray) : restoredImages;
-            activeIndex = Math.min(Math.max(0, sourceData.activeIndex !== undefined ? sourceData.activeIndex : 0), imageArray.length - 1);
-            if (sourceData.corners) corners = sourceData.corners;
-            if (sourceData.filterMode) filterMode = sourceData.filterMode;
-            shadowRemovalActive = !!sourceData.shadowRemovalActive;
-        }
-
-        if (idData) {
-            if (idData.contrast !== undefined) idStudioState.contrast = idData.contrast;
-            if (idData.brightness !== undefined) idStudioState.brightness = idData.brightness;
-            if (idData.saturation !== undefined) idStudioState.saturation = idData.saturation;
-            if (idData.sharpness !== undefined) idStudioState.sharpness = idData.sharpness;
-            if (idData.rotation !== undefined) idStudioState.rotation = idData.rotation;
-            if (idData.filterMode) idStudioState.filterMode = idData.filterMode;
-            if (idData.shadowRemovalActive !== undefined) idStudioState.shadowRemovalActive = !!idData.shadowRemovalActive;
-            if (idData.activeSlot !== undefined) {
-                idStudioState.activeSlot = idData.activeSlot;
-                activeSlot = idData.activeSlot;
-            }
-            if (idData.idSlotGeometry) {
-                idStudioState.idSlotGeometry = idData.idSlotGeometry;
-                idSlotGeometry = idData.idSlotGeometry;
-            }
-            if (idData.idOrientation) idStudioState.idOrientation = idData.idOrientation;
-            if (idData.checkCropMarks !== undefined) idStudioState.checkCropMarks = !!idData.checkCropMarks;
-            if (idData.zoomSrc !== undefined) idStudioState.zoomSrc = idData.zoomSrc;
-            if (idData.panSrc) idStudioState.panSrc = idData.panSrc;
-            if (idData.zoomDst !== undefined) idStudioState.zoomDst = idData.zoomDst;
-            if (idData.panDst) idStudioState.panDst = idData.panDst;
-            if (idData.idLeftDataUrl) {
-                idStudioState.idLeftCanvas = await createCanvasFromDataUrl(idData.idLeftDataUrl);
-                idLeftCanvas = idStudioState.idLeftCanvas;
-            }
-            if (idData.idRightDataUrl) {
-                idStudioState.idRightCanvas = await createCanvasFromDataUrl(idData.idRightDataUrl);
-                idRightCanvas = idStudioState.idRightCanvas;
-            }
-            if (Array.isArray(idData.bucketPairs) && idData.bucketPairs.length > 0) {
-                const restoredBuckets = [];
-                for (const b of idData.bucketPairs) {
-                    const lCanvas = await createCanvasFromDataUrl(b.leftData);
-                    const rCanvas = await createCanvasFromDataUrl(b.rightData);
-                    restoredBuckets.push({ id: b.id, left: lCanvas, right: rCanvas });
-                }
-                idStudioState.bucketPairs = restoredBuckets;
-                bucketPairs = idStudioState.bucketPairs;
-                activeBucketIdx = idData.activeBucketIdx !== undefined ? idData.activeBucketIdx : -1;
-            }
-        }
-
-        dbLoaded = true;
-
-        // Hydrate incoming image sent from standalone Image & PDF Editor page
+    if (_dbLoadPromise) return _dbLoadPromise;
+    _dbLoadPromise = (async () => {
         try {
-            if (sessionStorage.getItem('monu_pending_doc_transfer') === '1' && window.ImagePDFEditorDB) {
-                sessionStorage.removeItem('monu_pending_doc_transfer');
-                const incoming = await window.ImagePDFEditorDB.getEditorData('pending_doc_studio_transfer');
-                if (incoming && incoming.dataUrl) {
-                    await window.ImagePDFEditorDB.saveEditorData('pending_doc_studio_transfer', null);
-                    const importedImg = await new Promise((res, rej) => {
-                        const im = new Image();
-                        im.onload = () => res(im);
-                        im.onerror = rej;
-                        im.src = incoming.dataUrl;
-                    });
-                    if (activeIndex !== -1 && imageArray[activeIndex]) {
-                        const activeObj = imageArray[activeIndex];
-                        activeObj.element = importedImg;
-                        activeObj.rotation = 0;
-                        activeObj.corners = null;
-                        activeObj.cornersDisplayDim = null;
-                        activeObj.processedCanvas = null;
-                    } else {
-                        imageArray.push({
-                            id: Date.now() + Math.random(),
-                            name: incoming.name || 'edited_document.png',
-                            element: importedImg,
-                            rotation: 0,
-                            corners: null,
-                            cornersDisplayDim: null,
-                            processedCanvas: null,
-                            contrast: 1.0,
-                            brightness: 0,
-                            saturation: 1.0,
-                            sharpness: 0,
-                            shadowRemoval: false,
-                            filterMode: 'GRAYSCALE'
-                        });
-                        activeIndex = imageArray.length - 1;
-                    }
-                    corners = null;
-                    if (typeof docStudioState !== 'undefined') {
-                        docStudioState.activeIndex = activeIndex;
-                        docStudioState.corners = null;
-                    }
-                    saveStudioToDB('DOC');
+            await window.DocIDStudioDB.init();
+
+            const docData = await window.DocIDStudioDB.get('documentData', 'session');
+            const idData = await window.DocIDStudioDB.get('idCardData', 'session');
+
+            if (docData) {
+                if (docData.contrast !== undefined) docStudioState.contrast = docData.contrast;
+                if (docData.brightness !== undefined) docStudioState.brightness = docData.brightness;
+                if (docData.saturation !== undefined) docStudioState.saturation = docData.saturation;
+                if (docData.sharpness !== undefined) docStudioState.sharpness = docData.sharpness;
+                if (docData.rotation !== undefined) docStudioState.rotation = docData.rotation;
+                if (docData.filterMode) docStudioState.filterMode = docData.filterMode;
+                if (docData.shadowRemovalActive !== undefined) docStudioState.shadowRemovalActive = !!docData.shadowRemovalActive;
+                if (docData.zoomSrc !== undefined) docStudioState.zoomSrc = docData.zoomSrc;
+                if (docData.panSrc) docStudioState.panSrc = docData.panSrc;
+                if (docData.zoomDst !== undefined) docStudioState.zoomDst = docData.zoomDst;
+                if (docData.panDst) docStudioState.panDst = docData.panDst;
+                if (docData.corners) docStudioState.corners = docData.corners;
+                if (docData.activeIndex !== undefined) docStudioState.activeIndex = docData.activeIndex;
+            }
+
+            let restoredImages = [];
+            const sourceData = (currentMode === 'ID' && idData && Array.isArray(idData.images) && idData.images.length > 0)
+                ? idData
+                : ((docData && Array.isArray(docData.images) && docData.images.length > 0)
+                    ? docData
+                    : (idData && Array.isArray(idData.images) && idData.images.length > 0 ? idData : null));
+
+            if (sourceData && Array.isArray(sourceData.images)) {
+                for (const item of sourceData.images) {
+                    const imgObj = await deserializeImageItem(item);
+                    if (imgObj) restoredImages.push(imgObj);
+                    await new Promise(r => setTimeout(r, 0));
                 }
             }
-        } catch (transferErr) {
-            console.warn('Pending Doc Studio transfer restore warning:', transferErr);
-        }
-
-        if (currentMode === 'DOC') {
-            rebuildGalleryStrip();
-            updateButtonStates();
-            const canvasSrc = document.getElementById('canvas-src');
-            const containerSrc = document.getElementById('container-src');
-            const srcEmptyMsg = document.getElementById('src-empty-msg');
-            const canvasDst = document.getElementById('canvas-dst');
-            const docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
-
-            if (imageArray.length > 0 && activeIndex !== -1 && imageArray[activeIndex]) {
-                if (canvasSrc) canvasSrc.style.display = 'block';
-                if (containerSrc) containerSrc.style.display = 'inline-block';
-                if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
-                if (canvasDst) canvasDst.style.display = 'block';
-                if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
-                setActiveImage(activeIndex);
+            if (restoredImages.length > 0) {
+                imageArray = imageArray.length > 0 ? restoredImages.concat(imageArray) : restoredImages;
+                activeIndex = Math.min(Math.max(0, sourceData.activeIndex !== undefined ? sourceData.activeIndex : 0), imageArray.length - 1);
+                if (sourceData.corners) corners = sourceData.corners;
+                if (sourceData.filterMode) filterMode = sourceData.filterMode;
+                shadowRemovalActive = !!sourceData.shadowRemovalActive;
             }
-        } else if (currentMode === 'ID') {
-            const orientEl = document.getElementById('control-id-orientation');
-            if (orientEl && idStudioState.idOrientation) orientEl.value = idStudioState.idOrientation;
-            const cmEl = document.getElementById('check-crop-marks');
-            if (cmEl) cmEl.checked = idStudioState.checkCropMarks !== false;
 
-            rebuildGalleryStrip();
-            rebuildBucketDOM();
-            updateButtonStates();
-            drawIDPreviewComposite();
-
-            const canvasSrc = document.getElementById('canvas-src');
-            const containerSrc = document.getElementById('container-src');
-            const srcEmptyMsg = document.getElementById('src-empty-msg');
-
-            if (imageArray.length > 0 && activeIndex !== -1 && imageArray[activeIndex]) {
-                if (canvasSrc) canvasSrc.style.display = 'block';
-                if (containerSrc) containerSrc.style.display = 'inline-block';
-                if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
-                setActiveImage(activeIndex);
+            if (idData) {
+                if (idData.contrast !== undefined) idStudioState.contrast = idData.contrast;
+                if (idData.brightness !== undefined) idStudioState.brightness = idData.brightness;
+                if (idData.saturation !== undefined) idStudioState.saturation = idData.saturation;
+                if (idData.sharpness !== undefined) idStudioState.sharpness = idData.sharpness;
+                if (idData.rotation !== undefined) idStudioState.rotation = idData.rotation;
+                if (idData.filterMode) idStudioState.filterMode = idData.filterMode;
+                if (idData.shadowRemovalActive !== undefined) idStudioState.shadowRemovalActive = !!idData.shadowRemovalActive;
+                if (idData.activeSlot !== undefined) {
+                    idStudioState.activeSlot = idData.activeSlot;
+                    activeSlot = idData.activeSlot;
+                }
+                if (idData.idSlotGeometry) {
+                    idStudioState.idSlotGeometry = idData.idSlotGeometry;
+                    idSlotGeometry = idData.idSlotGeometry;
+                }
+                if (idData.idOrientation) idStudioState.idOrientation = idData.idOrientation;
+                if (idData.checkCropMarks !== undefined) idStudioState.checkCropMarks = !!idData.checkCropMarks;
+                if (idData.zoomSrc !== undefined) idStudioState.zoomSrc = idData.zoomSrc;
+                if (idData.panSrc) idStudioState.panSrc = idData.panSrc;
+                if (idData.zoomDst !== undefined) idStudioState.zoomDst = idData.zoomDst;
+                if (idData.panDst) idStudioState.panDst = idData.panDst;
+                if (idData.idLeftDataUrl) {
+                    idStudioState.idLeftCanvas = await createCanvasFromDataUrl(idData.idLeftDataUrl);
+                    idLeftCanvas = idStudioState.idLeftCanvas;
+                }
+                if (idData.idRightDataUrl) {
+                    idStudioState.idRightCanvas = await createCanvasFromDataUrl(idData.idRightDataUrl);
+                    idRightCanvas = idStudioState.idRightCanvas;
+                }
+                if (Array.isArray(idData.bucketPairs) && idData.bucketPairs.length > 0) {
+                    const restoredBuckets = [];
+                    for (const b of idData.bucketPairs) {
+                        const lCanvas = await createCanvasFromDataUrl(b.leftData);
+                        const rCanvas = await createCanvasFromDataUrl(b.rightData);
+                        restoredBuckets.push({ id: b.id, left: lCanvas, right: rCanvas });
+                    }
+                    idStudioState.bucketPairs = restoredBuckets;
+                    bucketPairs = idStudioState.bucketPairs;
+                    activeBucketIdx = idData.activeBucketIdx !== undefined ? idData.activeBucketIdx : -1;
+                }
             }
+
+            dbLoaded = true;
+
+            try {
+                if (sessionStorage.getItem('monu_pending_doc_transfer') === '1' && window.ImagePDFEditorDB) {
+                    sessionStorage.removeItem('monu_pending_doc_transfer');
+                    const incoming = await window.ImagePDFEditorDB.getEditorData('pending_doc_studio_transfer');
+                    if (incoming && incoming.dataUrl) {
+                        await window.ImagePDFEditorDB.saveEditorData('pending_doc_studio_transfer', null);
+                        const importedImg = await new Promise((res, rej) => {
+                            const im = new Image();
+                            im.onload = () => res(im);
+                            im.onerror = rej;
+                            im.src = incoming.dataUrl;
+                        });
+                        if (activeIndex !== -1 && imageArray[activeIndex]) {
+                            const activeObj = imageArray[activeIndex];
+                            activeObj.element = importedImg;
+                            activeObj.rotation = 0;
+                            activeObj.corners = null;
+                            activeObj.cornersDisplayDim = null;
+                            activeObj.processedCanvas = null;
+                        } else {
+                            imageArray.push({
+                                id: Date.now() + Math.random(),
+                                name: incoming.name || 'edited_document.png',
+                                element: importedImg,
+                                rotation: 0,
+                                corners: null,
+                                cornersDisplayDim: null,
+                                processedCanvas: null,
+                                contrast: 1.0,
+                                brightness: 0,
+                                saturation: 1.0,
+                                sharpness: 0,
+                                shadowRemoval: false,
+                                filterMode: 'GRAYSCALE'
+                            });
+                            activeIndex = imageArray.length - 1;
+                        }
+                        corners = null;
+                        if (typeof docStudioState !== 'undefined') {
+                            docStudioState.activeIndex = activeIndex;
+                            docStudioState.corners = null;
+                        }
+                        saveStudioToDB('DOC');
+                    }
+                }
+            } catch (transferErr) {
+                console.warn('Pending Doc Studio transfer restore warning:', transferErr);
+            }
+
+            if (currentMode === 'DOC' && (typeof docStudioActiveSubTool === 'undefined' || docStudioActiveSubTool === 'scanner')) {
+                rebuildGalleryStrip();
+                updateButtonStates();
+                const canvasSrc = document.getElementById('canvas-src');
+                const containerSrc = document.getElementById('container-src');
+                const srcEmptyMsg = document.getElementById('src-empty-msg');
+                const canvasDst = document.getElementById('canvas-dst');
+                const docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
+
+                if (imageArray.length > 0 && activeIndex !== -1 && imageArray[activeIndex]) {
+                    if (canvasSrc) canvasSrc.style.display = 'block';
+                    if (containerSrc) containerSrc.style.display = 'inline-block';
+                    if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
+                    if (canvasDst) canvasDst.style.display = 'block';
+                    if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
+                    setActiveImage(activeIndex);
+                }
+            } else if (currentMode === 'ID') {
+                const orientEl = document.getElementById('control-id-orientation');
+                if (orientEl && idStudioState.idOrientation) orientEl.value = idStudioState.idOrientation;
+                const cmEl = document.getElementById('check-crop-marks');
+                if (cmEl) cmEl.checked = idStudioState.checkCropMarks !== false;
+
+                rebuildGalleryStrip();
+                rebuildBucketDOM();
+                updateButtonStates();
+                drawIDPreviewComposite();
+
+                const canvasSrc = document.getElementById('canvas-src');
+                const containerSrc = document.getElementById('container-src');
+                const srcEmptyMsg = document.getElementById('src-empty-msg');
+
+                if (imageArray.length > 0 && activeIndex !== -1 && imageArray[activeIndex]) {
+                    if (canvasSrc) canvasSrc.style.display = 'block';
+                    if (containerSrc) containerSrc.style.display = 'inline-block';
+                    if (srcEmptyMsg) srcEmptyMsg.style.display = 'none';
+                    setActiveImage(activeIndex);
+                }
+            }
+        } catch (err) {
+            console.warn('loadStudioFromDB error:', err);
+        } finally {
+            dbLoaded = true;
+            _dbLoadPromise = null;
         }
-    } catch (err) {
-        console.warn('loadStudioFromDB error:', err);
-    } finally {
-        dbLoaded = true;
-    }
+    })();
+    return _dbLoadPromise;
+}
+
+function shouldRestoreDocStudioOnStartup() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const p = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    const s = new URLSearchParams(window.location.search || '');
+    const ws = (s.get('workspace') || '').toUpperCase();
+    const tool = (s.get('tool') || '');
+    if (ws === 'DOC' || ws === 'ID') return true;
+    if (p === '/document-enhance' || p === '/id-card-print' || p === '/id-card-studio') return true;
+    if (p === '/document-studio' && tool !== 'img2pdf' && tool !== 'pdfcompress' && tool !== 'pdfwatermark') return true;
+    return false;
 }
 
 onDomReady(() => {
-    setTimeout(() => {
-        loadStudioFromDB();
-    }, 40);
+    if (shouldRestoreDocStudioOnStartup()) {
+        setTimeout(() => {
+            if (currentMode === 'DOC' || currentMode === 'ID') {
+                loadStudioFromDB();
+            }
+        }, 60);
+    }
     const cmEl = document.getElementById('check-crop-marks');
     if (cmEl) {
-        cmEl.addEventListener('change', () => scheduleStudioDBSave(150));
+        cmEl.addEventListener('change', () => scheduleStudioDBSave(300));
     }
 });
 
@@ -1085,18 +1258,17 @@ function cleanupModuleResources(fromMode, toMode) {
         clearTimeout(transformTimer);
         transformTimer = null;
     }
+    if (fullResTransformTimer) {
+        clearTimeout(fullResTransformTimer);
+        fullResTransformTimer = null;
+    }
     if (toMode !== 'DOC' && toMode !== 'ID') {
+        clearTimeout(cvDownloadTimer);
         stopOpenCvPolling(true);
         hideOpenCvStatusBanner();
     }
 
-    if (tempCurrentCroppedCanvas) {
-        let ctx = tempCurrentCroppedCanvas.getContext('2d');
-        if (ctx) ctx.clearRect(0, 0, tempCurrentCroppedCanvas.width, tempCurrentCroppedCanvas.height);
-        tempCurrentCroppedCanvas.width = 1;
-        tempCurrentCroppedCanvas.height = 1;
-        tempCurrentCroppedCanvas = null;
-    }
+    tempCurrentCroppedCanvas = null;
 
     if (fromMode === 'EDITOR') {
         if (typeof HISTORY !== 'undefined' && Array.isArray(HISTORY) && HISTORY.length > 10) {
@@ -1107,7 +1279,12 @@ function cleanupModuleResources(fromMode, toMode) {
 }
 
 function switchMode(mode) {
-    if (currentMode === mode) return;
+    if (currentMode === mode) {
+        if ((mode === 'DOC' || mode === 'ID') && !dbLoaded) {
+            loadStudioFromDB();
+        }
+        return;
+    }
 
     const previousMode = currentMode;
     if (previousMode === 'DOC' || previousMode === 'ID') {
@@ -1116,6 +1293,11 @@ function switchMode(mode) {
     }
     cleanupModuleResources(previousMode, mode);
     currentMode = mode;
+    if ((mode === 'DOC' || mode === 'ID') && !dbLoaded) {
+        setTimeout(() => {
+            if (currentMode === 'DOC' || currentMode === 'ID') loadStudioFromDB();
+        }, 20);
+    }
 
     const tabDoc = document.getElementById('tab-doc');
     const tabId = document.getElementById('tab-id');
@@ -1192,8 +1374,8 @@ function switchMode(mode) {
             btnSr.innerText = `Shadow: ${shadowRemovalActive ? 'ON' : 'OFF'}`;
             btnSr.classList.toggle('active', shadowRemovalActive);
         }
-        setFilterMode(filterMode);
-        updateSlidersLive();
+        setFilterMode(filterMode, { skipTransform: true });
+        updateSlidersLive({ skipTransform: true });
 
         // Clear canvases to isolate and prevent stale preview leak
         clearStudioCanvases();
@@ -1317,8 +1499,8 @@ function switchMode(mode) {
             btnSr.innerText = `Shadow: ${shadowRemovalActive ? 'ON' : 'OFF'}`;
             btnSr.classList.toggle('active', shadowRemovalActive);
         }
-        setFilterMode(filterMode);
-        updateSlidersLive();
+        setFilterMode(filterMode, { skipTransform: true });
+        updateSlidersLive({ skipTransform: true });
 
         clearStudioCanvases();
         rebuildGalleryStrip();
@@ -1460,7 +1642,7 @@ function assignCroppedToSide(side) {
         croppedCanvas = getOrGenerateCroppedCanvas();
     }
     if (!croppedCanvas) { 
-        alert("Please upload or select an image first!"); 
+        showStudioNotice("Please upload or select an image first!", "err"); 
         return; 
     }
     let targetHolder = document.createElement('canvas'); 
@@ -1498,56 +1680,213 @@ function assignCroppedToSide(side) {
     saveStudioToDB('ID');
 }
 
-document.getElementById('file-input').addEventListener('change', async function(e) {
-    if(!e.target.files.length) return;
-    let files = Array.from(e.target.files); 
-    
-    for (let file of files) {
-        try {
-            if (file.type === "application/pdf") { 
-                await processPdfFile(file); 
-            } else {
-                await new Promise((resolve) => {
-                    let reader = new FileReader();
-                    reader.onload = function(event) {
-                        let img = new Image();
-                        img.onload = function() { 
-                            imageArray.push({ 
-                                id: Date.now() + Math.random(), 
-                                name: file.name, 
-                                element: img, 
-                                rotation: 0, 
-                                corners: null, 
-                                processedCanvas: null,
-                                contrast: 1.0,
-                                brightness: 0,
-                                saturation: 1.0,
-                                sharpness: 0,
-                                shadowRemoval: false,
-                                filterMode: 'GRAYSCALE'
-                            }); 
-                            resolve(); 
-                        };
-                        img.onerror = () => resolve();
-                        img.src = event.target.result;
-                    };
-                    reader.onerror = () => resolve();
-                    reader.readAsDataURL(file);
-                });
-            }
-        } catch (err) {
-            console.warn('File upload error:', err);
+const MAX_STUDIO_INPUT_DIM = 1200;
+const MAX_CV_INPUT_DIM = 900;
+const MAX_LIVE_PREVIEW_DIM = 640;
+
+function makeStudioThumbDataUrl(sourceEl, maxDim = 150) {
+    try {
+        const w = sourceEl.naturalWidth || sourceEl.width || 1;
+        const h = sourceEl.naturalHeight || sourceEl.height || 1;
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const tw = Math.max(1, Math.round(w * scale));
+        const th = Math.max(1, Math.round(h * scale));
+        const tc = document.createElement('canvas');
+        tc.width = tw;
+        tc.height = th;
+        const tctx = tc.getContext('2d');
+        if (!tctx) return '';
+        tctx.fillStyle = '#ffffff';
+        tctx.fillRect(0, 0, tw, th);
+        tctx.drawImage(sourceEl, 0, 0, tw, th);
+        const url = tc.toDataURL('image/jpeg', 0.72);
+        tc.width = 1;
+        tc.height = 1;
+        return url;
+    } catch (_) {
+        return '';
+    }
+}
+
+async function normalizeStudioImageFile(file) {
+    const objUrl = URL.createObjectURL(file);
+    try {
+        const decodedImg = await new Promise((resolve, reject) => {
+            const im = new Image();
+            im.onload = () => resolve(im);
+            im.onerror = () => reject(new Error('Failed to decode uploaded image'));
+            im.src = objUrl;
+        });
+
+        const rawW = decodedImg.naturalWidth || decodedImg.width || 1;
+        const rawH = decodedImg.naturalHeight || decodedImg.height || 1;
+        const maxSide = Math.max(rawW, rawH);
+
+        // Downscale giant camera photos progressively so browser & OpenCV WASM stay fast and crash-free
+        let curCanvas = null;
+        let targetW = rawW;
+        let targetH = rawH;
+        if (maxSide > MAX_STUDIO_INPUT_DIM) {
+            const finalScale = MAX_STUDIO_INPUT_DIM / maxSide;
+            targetW = Math.max(1, Math.round(rawW * finalScale));
+            targetH = Math.max(1, Math.round(rawH * finalScale));
         }
-        await new Promise(r => setTimeout(r, 20));
+
+        let srcDrawable = decodedImg;
+        let curW = rawW;
+        let curH = rawH;
+        while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
+            const nextW = Math.max(targetW, Math.round(curW * 0.5));
+            const nextH = Math.max(targetH, Math.round(curH * 0.5));
+            const stepC = document.createElement('canvas');
+            stepC.width = nextW;
+            stepC.height = nextH;
+            const sctx = stepC.getContext('2d');
+            sctx.imageSmoothingEnabled = true;
+            sctx.imageSmoothingQuality = 'high';
+            sctx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, nextW, nextH);
+            if (curCanvas) { curCanvas.width = 1; curCanvas.height = 1; }
+            curCanvas = stepC;
+            srcDrawable = stepC;
+            curW = nextW;
+            curH = nextH;
+            await new Promise(r => setTimeout(r, 0));
+        }
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = targetW;
+        outCanvas.height = targetH;
+        const octx = outCanvas.getContext('2d');
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, targetW, targetH);
+        octx.imageSmoothingEnabled = true;
+        octx.imageSmoothingQuality = 'high';
+        octx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, targetW, targetH);
+        if (curCanvas) { curCanvas.width = 1; curCanvas.height = 1; }
+
+        const thumbUrl = makeStudioThumbDataUrl(outCanvas, 150);
+        const normalizedUrl = outCanvas.toDataURL('image/jpeg', 0.92);
+        outCanvas.width = 1;
+        outCanvas.height = 1;
+
+        const cleanImg = await new Promise((resolve, reject) => {
+            const im = new Image();
+            im.onload = () => resolve(im);
+            im.onerror = () => reject(new Error('Failed to load normalized image'));
+            im.src = normalizedUrl;
+        });
+
+        return { element: cleanImg, thumbUrl };
+    } finally {
+        URL.revokeObjectURL(objUrl);
     }
-    
-    rebuildGalleryStrip(); 
-    if(activeIndex === -1 && imageArray.length > 0) {
-        setActiveImage(0);
+}
+
+let _studioUploadBusy = false;
+async function handleStudioUploadedFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
+    if (_studioUploadBusy) {
+        showStudioNotice('Still processing previous upload… please wait a moment.', 'info');
+        return;
     }
-    updateButtonStates(); 
-    saveStudioToDB(currentMode);
-    e.target.value = '';
+    _studioUploadBusy = true;
+    dbLoaded = true;
+    const prevLength = imageArray.length;
+    try {
+        for (let file of files) {
+            try {
+                const fname = String(file.name || '');
+                if (file.type === "application/pdf" || /\.pdf$/i.test(fname)) {
+                    await processPdfFile(file);
+                } else if (
+                    (file.type && file.type.startsWith('image/')) ||
+                    /\.(jpe?g|png|webp|bmp|gif|avif|tiff?|svg|heic|heif)$/i.test(fname) ||
+                    (!file.type && file.size > 0)
+                ) {
+                    const normalized = await normalizeStudioImageFile(file);
+                    if (normalized && normalized.element) {
+                        imageArray.push({
+                            id: Date.now() + Math.random(),
+                            name: fname || `document_${imageArray.length + 1}.jpg`,
+                            element: normalized.element,
+                            thumbUrl: normalized.thumbUrl,
+                            rotation: 0,
+                            corners: null,
+                            processedCanvas: null,
+                            contrast: 1.0,
+                            brightness: 0,
+                            saturation: 1.0,
+                            sharpness: 0,
+                            shadowRemoval: false,
+                            filterMode: 'GRAYSCALE'
+                        });
+                    }
+                } else {
+                    showStudioNotice(`Unsupported file skipped: ${fname || 'unknown'}`, 'err');
+                }
+            } catch (err) {
+                console.warn('File upload error:', err);
+                showStudioNotice(`Could not load "${file.name || 'file'}". Please try another image or PDF.`, 'err');
+            }
+            await new Promise(r => setTimeout(r, 10));
+        }
+
+        rebuildGalleryStrip();
+        if (imageArray.length > prevLength) {
+            const targetIdx = prevLength === 0 ? 0 : prevLength;
+            setActiveImage(targetIdx);
+            showStudioNotice(`Loaded ${imageArray.length - prevLength} file(s) ready for enhancement.`, 'ok');
+        }
+        updateButtonStates();
+        scheduleStudioDBSave(1100);
+    } finally {
+        _studioUploadBusy = false;
+    }
+}
+window.handleStudioUploadedFiles = handleStudioUploadedFiles;
+window.handleStudioFileInputChange = async function(inputEl) {
+    if (!inputEl || !inputEl.files || !inputEl.files.length) return;
+    const selected = Array.from(inputEl.files);
+    inputEl.value = '';
+    await handleStudioUploadedFiles(selected);
+};
+
+onDomReady(() => {
+    const fileInput = document.getElementById('file-input');
+    if (fileInput && fileInput.dataset.studioBound !== '1') {
+        fileInput.dataset.studioBound = '1';
+        fileInput.addEventListener('change', async function(e) {
+            if (!e.target.files || !e.target.files.length) return;
+            const selected = Array.from(e.target.files);
+            e.target.value = '';
+            await handleStudioUploadedFiles(selected);
+        });
+    }
+
+    const dropTargets = [
+        document.querySelector('#enhancer-main-workspace .upload-btn'),
+        document.getElementById('viewport-src'),
+        document.getElementById('src-empty-msg')
+    ].filter(Boolean);
+    dropTargets.forEach(zone => {
+        if (zone.dataset.studioDropBound === '1') return;
+        zone.dataset.studioDropBound = '1';
+        zone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            zone.classList.add('dragover');
+        });
+        zone.addEventListener('dragleave', () => {
+            zone.classList.remove('dragover');
+        });
+        zone.addEventListener('drop', async (e) => {
+            e.preventDefault();
+            zone.classList.remove('dragover');
+            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+                await handleStudioUploadedFiles(e.dataTransfer.files);
+            }
+        });
+    });
 });
 
 async function processPdfFile(file) {
@@ -1555,12 +1894,12 @@ async function processPdfFile(file) {
         try {
             await window.SmartVleLibs.loadPdfJs();
         } catch (err) {
-            alert((err && err.message) ? err.message : 'PDF reader engine failed to load from CDN. Please check your connection and try again.');
+            showStudioNotice((err && err.message) ? err.message : 'PDF reader engine failed to load from CDN. Please check your connection and try again.', 'err');
             return false;
         }
     }
     if (typeof pdfjsLib === 'undefined' || !pdfjsLib) {
-        alert('PDF reader engine (PDF.js) is unavailable. Please check your network and retry.');
+        showStudioNotice('PDF reader engine (PDF.js) is unavailable. Please check your network and retry.', 'err');
         return false;
     }
     return new Promise((resolve) => {
@@ -1577,20 +1916,17 @@ async function processPdfFile(file) {
                             updatePassword(new Error('Password attempts exceeded'));
                             return;
                         }
-                        let pwd = null;
-                        try {
-                            const promptText = reason === 1
-                                ? `🔒 "${file.name}" is password protected.\nPlease enter the PDF Password:`
-                                : `❌ Incorrect password for "${file.name}".\nPlease enter the correct password:`;
-                            pwd = window.prompt(promptText);
-                        } catch (err) {
-                            console.warn('window.prompt unavailable:', err);
-                        }
-                        if (pwd !== null && pwd !== '') {
-                            updatePassword(pwd);
-                        } else {
-                            updatePassword(new Error('Password entry cancelled'));
-                        }
+                        const titleText = reason === 1 ? 'Password Protected PDF' : 'Incorrect PDF Password';
+                        const subText = reason === 1
+                            ? `Enter the password to open "${file.name}":`
+                            : `Incorrect password for "${file.name}". Try again:`;
+                        promptStudioTextDialog(titleText, subText, '', true).then((pwd) => {
+                            if (pwd !== null && pwd !== '') {
+                                updatePassword(pwd);
+                            } else {
+                                updatePassword(new Error('Password entry cancelled'));
+                            }
+                        });
                     }
                 });
                 let pdf = await loadingTask.promise;
@@ -1601,6 +1937,7 @@ async function processPdfFile(file) {
                     canvas.width = viewport.width; 
                     canvas.height = viewport.height;
                     await page.render({canvasContext: canvas.getContext('2d'), viewport: viewport}).promise;
+                    let thumbUrl = makeStudioThumbDataUrl(canvas, 150);
                     
                     let img = new Image();
                     await new Promise((imgResolve) => {
@@ -1609,6 +1946,7 @@ async function processPdfFile(file) {
                                 id: Date.now() + Math.random(), 
                                 name: `${file.name}_p${pageNum}`, 
                                 element: img, 
+                                thumbUrl,
                                 rotation: 0, 
                                 corners: null, 
                                 processedCanvas: null,
@@ -1624,6 +1962,8 @@ async function processPdfFile(file) {
                         img.onerror = () => imgResolve();
                         img.src = canvas.toDataURL('image/jpeg', 0.90);
                     });
+                    canvas.width = 1;
+                    canvas.height = 1;
                     await new Promise(r => setTimeout(r, 15));
                 }
             } catch (err) { 
@@ -1656,7 +1996,11 @@ function rebuildGalleryStrip() {
         box.onclick = () => setActiveImage(idx);
         
         let imgEl = document.createElement('img'); 
-        imgEl.src = imgObj.element.src;
+        if (!imgObj.thumbUrl && imgObj.element) {
+            imgObj.thumbUrl = makeStudioThumbDataUrl(imgObj.element, 150);
+        }
+        imgEl.src = imgObj.thumbUrl || (imgObj.element ? imgObj.element.src : '');
+        imgEl.decoding = 'async';
         
         let deleteBtn = document.createElement('button'); 
         deleteBtn.className = 'thumb-delete'; 
@@ -1801,10 +2145,16 @@ function setActiveImage(idx) {
     rebuildGalleryStrip();
     
     let rotatedBase = renderRotatedOriginalToCanvas(imgObj);
-    let hiddenCanvas = document.getElementById('canvas-hidden'); 
-    hiddenCanvas.width = rotatedBase.width; 
-    hiddenCanvas.height = rotatedBase.height;
-    hiddenCanvas.getContext('2d').drawImage(rotatedBase, 0, 0);
+    let hiddenCanvas = document.getElementById('canvas-hidden');
+    if (hiddenCanvas) {
+        const cvScale = Math.min(1, MAX_CV_INPUT_DIM / Math.max(1, rotatedBase.width, rotatedBase.height));
+        hiddenCanvas.width = Math.max(1, Math.round(rotatedBase.width * cvScale));
+        hiddenCanvas.height = Math.max(1, Math.round(rotatedBase.height * cvScale));
+        const hCtx = hiddenCanvas.getContext('2d');
+        hCtx.imageSmoothingEnabled = true;
+        hCtx.imageSmoothingQuality = 'high';
+        hCtx.drawImage(rotatedBase, 0, 0, hiddenCanvas.width, hiddenCanvas.height);
+    }
     
     let canvasSrc = document.getElementById('canvas-src'); 
     if (canvasSrc) canvasSrc.style.display = 'block';
@@ -1822,22 +2172,26 @@ function setActiveImage(idx) {
     let displayW = Math.max(150, Math.round(rotatedBase.width * scale));
     let displayH = Math.max(150, Math.round(rotatedBase.height * scale));
 
-    // High quality preview resolution (70% of original, i.e. 30% less than original):
-    let qualityScale = 0.70;
-    let previewW = Math.max(displayW, Math.round(rotatedBase.width * qualityScale));
-    let previewH = Math.max(displayH, Math.round(rotatedBase.height * qualityScale));
-    previewW = Math.min(rotatedBase.width, previewW);
-    previewH = Math.min(rotatedBase.height, previewH);
+    let previewW = Math.min(rotatedBase.width, Math.max(displayW, Math.round(rotatedBase.width * 0.70)));
+    let previewH = Math.min(rotatedBase.height, Math.max(displayH, Math.round(rotatedBase.height * 0.70)));
 
-    canvasSrc.width = previewW;
-    canvasSrc.height = previewH;
-    canvasSrc.style.width = displayW + 'px';
-    canvasSrc.style.height = displayH + 'px';
-    let ctx = canvasSrc.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(rotatedBase, 0, 0, previewW, previewH);
+    if (canvasSrc) {
+        canvasSrc.width = previewW;
+        canvasSrc.height = previewH;
+        canvasSrc.style.width = displayW + 'px';
+        canvasSrc.style.height = displayH + 'px';
+        let ctx = canvasSrc.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(rotatedBase, 0, 0, previewW, previewH);
+    }
     
+    if (hiddenCanvas && hiddenCanvas.width > 2 && hiddenCanvas.height > 2) {
+        tempCurrentCroppedCanvas = imgObj.processedCanvas || renderCanvasFallbackPreview(hiddenCanvas, displayW, displayH) || rotatedBase;
+    } else {
+        tempCurrentCroppedCanvas = imgObj.processedCanvas || rotatedBase;
+    }
+
     if (currentMode === 'ID') {
         if (!activeSlot) {
             if (!idLeftCanvas) activeSlot = 'left';
@@ -1860,24 +2214,27 @@ function setActiveImage(idx) {
             let dstCtx = canvasDst.getContext('2d');
             dstCtx.imageSmoothingEnabled = true;
             dstCtx.imageSmoothingQuality = 'high';
-            if (imgObj && imgObj.processedCanvas) {
-                dstCtx.drawImage(imgObj.processedCanvas, 0, 0, previewW, previewH);
-            }
+            let drawSrc = imgObj.processedCanvas || tempCurrentCroppedCanvas || rotatedBase;
+            dstCtx.drawImage(drawSrc, 0, 0, previewW, previewH);
         }
         let docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
         if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
     }
 
+    const origW = rotatedBase.width;
+    const origH = rotatedBase.height;
+    rotatedBase.width = 1;
+    rotatedBase.height = 1;
+
     zoomSrc = 1.0; panSrc = { x: 0, y: 0 }; updateContainerTransform('src');
     zoomDst = 1.0; panDst = { x: 0, y: 0 }; updateContainerTransform('dst');
     let badgeSrc = document.getElementById('badge-src-dim'); 
-    if(badgeSrc) badgeSrc.innerText = `Original: ${rotatedBase.width}x${rotatedBase.height} | Preview: ${previewW}x${previewH}`;
+    if(badgeSrc) badgeSrc.innerText = `Original: ${origW}x${origH} | Preview: ${previewW}x${previewH}`;
     let badgeDst = document.getElementById('badge-dst-dim'); 
     if(badgeDst) badgeDst.innerText = currentMode === 'ID' ? "ISO CR80 Slot Preview" : "Output Preview (High-Res)";
 
     document.getElementById('control-rotation').value = imgObj.rotation !== undefined ? imgObj.rotation : 0;
     
-    // Load individual saved filter settings
     document.getElementById('slider-contrast').value = imgObj.contrast !== undefined ? imgObj.contrast : 1.0;
     document.getElementById('slider-brightness').value = imgObj.brightness !== undefined ? imgObj.brightness : 0;
     document.getElementById('slider-saturation').value = imgObj.saturation !== undefined ? imgObj.saturation : 1.0;
@@ -1890,8 +2247,8 @@ function setActiveImage(idx) {
         btnSr.innerText = `Shadow: ${shadowRemovalActive ? 'ON' : 'OFF'}`;
         btnSr.classList.toggle('active', shadowRemovalActive);
     }
-    setFilterMode(imgObj.filterMode || 'GRAYSCALE');
-    updateSlidersLive();
+    setFilterMode(imgObj.filterMode || 'GRAYSCALE', { skipTransform: true });
+    updateSlidersLive({ skipTransform: true });
 
     let hasLoadedValidCorners = false;
     if (imgObj.corners && imgObj.corners.tl && imgObj.corners.tr && imgObj.corners.br && imgObj.corners.bl) { 
@@ -1933,7 +2290,7 @@ function setActiveImage(idx) {
     }
     
     updatePointerDOM(); 
-    scheduleLiveTransform(100);
+    scheduleLiveTransform(90, { isLive: true });
 }
 
 function initPointersStandard(w, h) {
@@ -2032,9 +2389,14 @@ let dragStartMouse = { x: 0, y: 0 };
         let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
         let newX = Math.max(0, Math.min(dragStartCorner.x + dx, displayW)); 
         let newY = Math.max(0, Math.min(dragStartCorner.y + dy, displayH)); 
+        const prevCorner = corners[activeHandle];
         corners[activeHandle] = { x: newX, y: newY }; 
+        if (!isValidCornerQuad(corners)) {
+            corners[activeHandle] = prevCorner;
+            return;
+        }
         updatePointerDOM(); 
-        scheduleLiveTransform(40);
+        scheduleLiveTransform(55, { isLive: true });
     };
     
     const end = () => { 
@@ -2042,8 +2404,8 @@ let dragStartMouse = { x: 0, y: 0 };
             let el = document.getElementById('pt-' + activeHandle);
             if (el) el.classList.remove('active');
             activeHandle = null; 
-            if(activeIndex !== -1) scheduleLiveTransform(30); 
-            scheduleStudioDBSave();
+            if(activeIndex !== -1) scheduleLiveTransform(30, { isLive: false }); 
+            scheduleStudioDBSave(1000);
         } 
     };
     
@@ -2058,10 +2420,11 @@ function rotateActiveImage() {
     imageArray[activeIndex].rotation = parseInt(document.getElementById('control-rotation').value, 10); 
     imageArray[activeIndex].corners = null; 
     setActiveImage(activeIndex); 
-    scheduleStudioDBSave();
+    scheduleStudioDBSave(1000);
 }
 
-function updateSlidersLive() {
+function updateSlidersLive(opts) {
+    const skipTransform = !!(opts && opts.skipTransform);
     document.getElementById('val-contrast').innerText = document.getElementById('slider-contrast').value; 
     document.getElementById('val-brightness').innerText = document.getElementById('slider-brightness').value; 
     document.getElementById('val-saturation').innerText = document.getElementById('slider-saturation').value;
@@ -2074,11 +2437,14 @@ function updateSlidersLive() {
         curr.saturation = parseFloat(document.getElementById('slider-saturation').value);
         if (sh) curr.sharpness = parseFloat(sh.value);
     }
-    if (activeIndex !== -1) scheduleLiveTransform(50);
-    scheduleStudioDBSave();
+    if (!skipTransform) {
+        if (activeIndex !== -1) scheduleLiveTransform(65, { isLive: true });
+        scheduleStudioDBSave(1000);
+    }
 }
 
-function setFilterMode(mode) { 
+function setFilterMode(mode, opts) { 
+    const skipTransform = !!(opts && opts.skipTransform);
     filterMode = mode; 
     let btnThreshold = document.getElementById('btn-effect-threshold');
     if (btnThreshold) btnThreshold.classList.toggle('active', mode === 'THRESHOLD'); 
@@ -2091,8 +2457,10 @@ function setFilterMode(mode) {
     if (activeIndex !== -1 && imageArray[activeIndex]) {
         imageArray[activeIndex].filterMode = mode;
     }
-    if (activeIndex !== -1) scheduleLiveTransform(20); 
-    scheduleStudioDBSave();
+    if (!skipTransform) {
+        if (activeIndex !== -1) scheduleLiveTransform(40, { isLive: false }); 
+        scheduleStudioDBSave(1000);
+    }
 }
 
 function toggleShadowRemoval() {
@@ -2105,54 +2473,172 @@ function toggleShadowRemoval() {
     if (activeIndex !== -1 && imageArray[activeIndex]) {
         imageArray[activeIndex].shadowRemoval = shadowRemovalActive;
     }
-    if(activeIndex !== -1) scheduleLiveTransform(20);
-    scheduleStudioDBSave();
+    if(activeIndex !== -1) scheduleLiveTransform(40, { isLive: false });
+    scheduleStudioDBSave(1000);
 }
 
+function commitTransformedCanvasToUI(outCanvas) {
+    if (!outCanvas || outCanvas.width < 2 || outCanvas.height < 2) return;
+    tempCurrentCroppedCanvas = outCanvas;
+    let canvasDst = document.getElementById('canvas-dst');
 
+    if (currentMode === 'DOC') {
+        if (canvasDst) {
+            canvasDst.style.display = 'block';
+            canvasDst.width = outCanvas.width;
+            canvasDst.height = outCanvas.height;
+            let viewportDst = document.getElementById('viewport-dst');
+            let vpDstW = viewportDst && viewportDst.clientWidth > 100 ? viewportDst.clientWidth : 500;
+            let vpDstH = viewportDst && viewportDst.clientHeight > 100 ? viewportDst.clientHeight : 500;
+            let dstScale = Math.min(1.0, (vpDstW - 32) / outCanvas.width, (vpDstH - 32) / outCanvas.height);
+            let dstDisplayW = Math.max(150, Math.round(outCanvas.width * dstScale));
+            let dstDisplayH = Math.max(150, Math.round(outCanvas.height * dstScale));
+            canvasDst.style.width = dstDisplayW + 'px';
+            canvasDst.style.height = dstDisplayH + 'px';
+            let dstCtx = canvasDst.getContext('2d');
+            dstCtx.imageSmoothingEnabled = true;
+            dstCtx.imageSmoothingQuality = 'high';
+            dstCtx.drawImage(outCanvas, 0, 0);
+        }
+        let docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
+        if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
+        if (imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = outCanvas;
+    } else {
+        let s2 = document.getElementById('screen2-title');
+        if (s2) s2.innerText = "ID Slots Preview";
+        drawIDPreviewComposite();
+    }
+
+    const btnSaveImg = document.getElementById('btn-save-img');
+    if (btnSaveImg) btnSaveImg.disabled = false;
+    const btnPrintDoc = document.getElementById('btn-print-doc');
+    if (btnPrintDoc) btnPrintDoc.disabled = false;
+    const btnDocSendTo = document.getElementById('btn-doc-send-to');
+    if (btnDocSendTo) btnDocSendTo.disabled = false;
+}
+
+function renderCanvasFallbackPreview(hiddenCanvas, displayW, displayH) {
+    if (!hiddenCanvas || hiddenCanvas.width < 2 || hiddenCanvas.height < 2) return null;
+    const scaleX = hiddenCanvas.width / displayW;
+    const scaleY = hiddenCanvas.height / displayH;
+    const xs = [corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x].map(v => v * scaleX);
+    const ys = [corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y].map(v => v * scaleY);
+    const minX = Math.max(0, Math.floor(Math.min(...xs)));
+    const minY = Math.max(0, Math.floor(Math.min(...ys)));
+    const maxX = Math.min(hiddenCanvas.width, Math.ceil(Math.max(...xs)));
+    const maxY = Math.min(hiddenCanvas.height, Math.ceil(Math.max(...ys)));
+    const cropW = Math.max(10, maxX - minX);
+    const cropH = Math.max(10, maxY - minY);
+
+    const previewScale = Math.min(1, MAX_LIVE_PREVIEW_DIM / Math.max(cropW, cropH));
+    const outW = Math.max(10, Math.round(cropW * previewScale));
+    const outH = Math.max(10, Math.round(cropH * previewScale));
+
+    const out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, outW, outH);
+
+    const alpha = parseFloat(document.getElementById('slider-contrast')?.value || '1');
+    const beta = parseInt(document.getElementById('slider-brightness')?.value || '0', 10);
+    const sat = parseFloat(document.getElementById('slider-saturation')?.value || '1');
+    const brightnessPct = Math.max(25, Math.min(250, Math.round(100 + (beta / 255) * 100)));
+    const contrastPct = Math.max(25, Math.min(300, Math.round(alpha * 100)));
+    const isGray = (filterMode !== 'COLOR' && filterMode !== 'ENHANCE');
+    ctx.filter = `grayscale(${isGray ? 100 : 0}%) contrast(${contrastPct}%) brightness(${brightnessPct}%) saturate(${isGray ? 0 : Math.round(sat * 100)}%)`;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(hiddenCanvas, minX, minY, cropW, cropH, 0, 0, outW, outH);
+    ctx.filter = 'none';
+    return out;
+}
 
 /**
  * CORE IMAGE PROCESSING WITH MEMORY LEAK PREVENTION (OpenCV.js)
  * Wraps all Mat allocations in try...finally blocks with explicit .delete() calls.
  */
-function processImageTransform() {
-    if (activeIndex === -1) return; 
-    if (!isOpenCvAvailable()) { 
-        whenOpenCvReady(processImageTransform); 
-        return; 
+function processImageTransform(opts) {
+    if (activeIndex === -1) return;
+    const isLive = !!(opts && opts.isLive);
+    const hiddenCanvas = document.getElementById('canvas-hidden');
+    const canvasSrc = document.getElementById('canvas-src');
+    if (!hiddenCanvas || !canvasSrc || hiddenCanvas.width < 2 || hiddenCanvas.height < 2) return;
+    const displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
+    const displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
+    if (!isFinite(displayW) || !isFinite(displayH) || displayW < 10 || displayH < 10) return;
+    if (!corners || !isValidCornerQuad(corners)) {
+        initPointersStandard(displayW, displayH);
     }
-    
-    let baseSrc = cv.imread('canvas-hidden'); 
-    let canvasSrc = document.getElementById('canvas-src');
-    let displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width; 
-    let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
-    let scaleX = baseSrc.cols / displayW; 
-    let scaleY = baseSrc.rows / displayH;
-    
-    let srcPts = cv.matFromArray(4, 1, cv.CV_32FC2, [
-        corners.tl.x * scaleX, corners.tl.y * scaleY, 
-        corners.tr.x * scaleX, corners.tr.y * scaleY, 
-        corners.br.x * scaleX, corners.br.y * scaleY, 
-        corners.bl.x * scaleX, corners.bl.y * scaleY
-    ]);
-    
-    let widthTop = Math.sqrt(Math.pow((corners.tr.x - corners.tl.x)*scaleX, 2) + Math.pow((corners.tr.y - corners.tl.y)*scaleY, 2));
-    let widthBottom = Math.sqrt(Math.pow((corners.br.x - corners.bl.x)*scaleX, 2) + Math.pow((corners.br.y - corners.bl.y)*scaleY, 2));
-    let heightLeft = Math.sqrt(Math.pow((corners.bl.x - corners.tl.x)*scaleX, 2) + Math.pow((corners.bl.y - corners.tl.y)*scaleY, 2));
-    let heightRight = Math.sqrt(Math.pow((corners.br.x - corners.tr.x)*scaleX, 2) + Math.pow((corners.br.y - corners.tr.y)*scaleY, 2));
-    
-    let dynamicWidth = Math.max(widthTop, widthBottom); 
-    let dynamicHeight = Math.max(heightLeft, heightRight);
-    if(dynamicWidth < 100) dynamicWidth = 600; 
-    if(dynamicHeight < 100) dynamicHeight = 400;
-    
-    let dstPts = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, dynamicWidth, 0, dynamicWidth, dynamicHeight, 0, dynamicHeight]);
-    let M_trans = cv.getPerspectiveTransform(srcPts, dstPts); 
-    
-    let transformed = new cv.Mat();
-    let finalMat = new cv.Mat();
+
+    if (!isOpenCvAvailable()) {
+        const instantCanvas = renderCanvasFallbackPreview(hiddenCanvas, displayW, displayH);
+        if (instantCanvas) {
+            commitTransformedCanvasToUI(instantCanvas);
+        }
+        scheduleOpenCvWarmup(220);
+        return;
+    }
+
+    let srcCanvas = hiddenCanvas;
+    let workingCanvas = null;
+    if (isLive && Math.max(hiddenCanvas.width, hiddenCanvas.height) > MAX_LIVE_PREVIEW_DIM) {
+        const liveScale = MAX_LIVE_PREVIEW_DIM / Math.max(hiddenCanvas.width, hiddenCanvas.height);
+        workingCanvas = document.createElement('canvas');
+        workingCanvas.width = Math.max(10, Math.round(hiddenCanvas.width * liveScale));
+        workingCanvas.height = Math.max(10, Math.round(hiddenCanvas.height * liveScale));
+        const wCtx = workingCanvas.getContext('2d');
+        wCtx.imageSmoothingEnabled = true;
+        wCtx.imageSmoothingQuality = 'medium';
+        wCtx.drawImage(hiddenCanvas, 0, 0, workingCanvas.width, workingCanvas.height);
+        srcCanvas = workingCanvas;
+    }
+
+    let baseSrc = null, srcPts = null, dstPts = null, M_trans = null, transformed = null, finalMat = null;
+    const safeDel = (mat) => {
+        try {
+            if (mat && typeof mat.delete === 'function' && (!mat.isDeleted || !mat.isDeleted())) {
+                mat.delete();
+            }
+        } catch (_) {}
+    };
 
     try {
+        baseSrc = cv.imread(srcCanvas);
+        if (!baseSrc || !baseSrc.cols || !baseSrc.rows) return;
+        const scaleX = baseSrc.cols / displayW;
+        const scaleY = baseSrc.rows / displayH;
+
+        srcPts = cv.matFromArray(4, 1, cv.CV_32FC2, [
+            corners.tl.x * scaleX, corners.tl.y * scaleY,
+            corners.tr.x * scaleX, corners.tr.y * scaleY,
+            corners.br.x * scaleX, corners.br.y * scaleY,
+            corners.bl.x * scaleX, corners.bl.y * scaleY
+        ]);
+
+        let widthTop = Math.hypot((corners.tr.x - corners.tl.x) * scaleX, (corners.tr.y - corners.tl.y) * scaleY);
+        let widthBottom = Math.hypot((corners.br.x - corners.bl.x) * scaleX, (corners.br.y - corners.bl.y) * scaleY);
+        let heightLeft = Math.hypot((corners.bl.x - corners.tl.x) * scaleX, (corners.bl.y - corners.tl.y) * scaleY);
+        let heightRight = Math.hypot((corners.br.x - corners.tr.x) * scaleX, (corners.br.y - corners.tr.y) * scaleY);
+
+        let dynamicWidth = Math.round(Math.max(widthTop, widthBottom));
+        let dynamicHeight = Math.round(Math.max(heightLeft, heightRight));
+        if (!isFinite(dynamicWidth) || dynamicWidth < 80) dynamicWidth = 600;
+        if (!isFinite(dynamicHeight) || dynamicHeight < 80) dynamicHeight = 400;
+        const maxOutDim = isLive ? MAX_LIVE_PREVIEW_DIM : MAX_CV_INPUT_DIM;
+        if (dynamicWidth > maxOutDim || dynamicHeight > maxOutDim) {
+            const clampScale = maxOutDim / Math.max(dynamicWidth, dynamicHeight);
+            dynamicWidth = Math.max(80, Math.round(dynamicWidth * clampScale));
+            dynamicHeight = Math.max(80, Math.round(dynamicHeight * clampScale));
+        }
+
+        dstPts = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, dynamicWidth, 0, dynamicWidth, dynamicHeight, 0, dynamicHeight]);
+        M_trans = cv.getPerspectiveTransform(srcPts, dstPts);
+
+        transformed = new cv.Mat();
+        finalMat = new cv.Mat();
+
         cv.warpPerspective(
             baseSrc,
             transformed,
@@ -2170,148 +2656,145 @@ function processImageTransform() {
 
         if (filterMode === 'COLOR' || filterMode === 'ENHANCE') {
             let colorProcessed = new cv.Mat();
-            if(filterMode === 'ENHANCE') {
-                // Histogram equalization on YCrCb for color enhancement
-                let ycrcb = new cv.Mat();
-                cv.cvtColor(transformed, ycrcb, cv.COLOR_RGBA2RGB);
-                cv.cvtColor(ycrcb, ycrcb, cv.COLOR_RGB2YCrCb);
-                let channels = new cv.MatVector();
-                cv.split(ycrcb, channels);
-                let yChannel = channels.get(0);
-                cv.equalizeHist(yChannel, yChannel);
-                cv.merge(channels, ycrcb);
-                cv.cvtColor(ycrcb, colorProcessed, cv.COLOR_YCrCb2RGB);
-                cv.cvtColor(colorProcessed, colorProcessed, cv.COLOR_RGB2RGBA);
-                ycrcb.delete(); channels.delete(); yChannel.delete();
-            } else {
-                transformed.copyTo(colorProcessed);
-            }
-
-            if(sat !== 1.0) {
-                let hsv = new cv.Mat();
-                cv.cvtColor(colorProcessed, hsv, cv.COLOR_RGBA2RGB);
-                cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
-                let channels = new cv.MatVector();
-                cv.split(hsv, channels);
-                let s = channels.get(1);
-                s.convertTo(s, -1, sat, 0);
-                cv.merge(channels, hsv);
-                let tempRgb = new cv.Mat();
-                cv.cvtColor(hsv, tempRgb, cv.COLOR_HSV2RGB);
-                cv.cvtColor(tempRgb, colorProcessed, cv.COLOR_RGB2RGBA);
-                hsv.delete(); channels.delete(); s.delete(); tempRgb.delete();
-            }
-
-            colorProcessed.convertTo(finalMat, -1, alpha, beta);
-            colorProcessed.delete();
-        } 
-        else {
-            // Grayscale or Threshold (Document Scanner Mode)
-            let outGray = new cv.Mat(); 
-            cv.cvtColor(transformed, outGray, cv.COLOR_RGBA2GRAY);
-
-            let bleachedGray = new cv.Mat();
-            if (shadowRemovalActive) {
-                let bgEstimate = new cv.Mat();
-                let maxShadowDim = 640;
-                let shadowScale = Math.min(1, maxShadowDim / Math.max(1, outGray.cols, outGray.rows));
-                if (shadowScale < 0.99) {
-                    let smallW = Math.max(32, Math.round(outGray.cols * shadowScale));
-                    let smallH = Math.max(32, Math.round(outGray.rows * shadowScale));
-                    let smallGray = new cv.Mat();
-                    let smallBg = new cv.Mat();
-                    let kSize = Math.max(15, Math.round(51 * shadowScale) | 1);
-                    let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(kSize, kSize));
-                    cv.resize(outGray, smallGray, new cv.Size(smallW, smallH), 0, 0, cv.INTER_AREA);
-                    cv.morphologyEx(smallGray, smallBg, cv.MORPH_DILATE, bgKernel);
-                    cv.GaussianBlur(smallBg, smallBg, new cv.Size(kSize, kSize), 0, 0);
-                    cv.resize(smallBg, bgEstimate, outGray.size(), 0, 0, cv.INTER_LINEAR);
-                    smallGray.delete(); smallBg.delete(); bgKernel.delete();
+            try {
+                if (filterMode === 'ENHANCE') {
+                    let ycrcb = new cv.Mat();
+                    let channels = new cv.MatVector();
+                    let yChannel = null;
+                    try {
+                        cv.cvtColor(transformed, ycrcb, cv.COLOR_RGBA2RGB);
+                        cv.cvtColor(ycrcb, ycrcb, cv.COLOR_RGB2YCrCb);
+                        cv.split(ycrcb, channels);
+                        yChannel = channels.get(0);
+                        cv.equalizeHist(yChannel, yChannel);
+                        cv.merge(channels, ycrcb);
+                        cv.cvtColor(ycrcb, colorProcessed, cv.COLOR_YCrCb2RGB);
+                        cv.cvtColor(colorProcessed, colorProcessed, cv.COLOR_RGB2RGBA);
+                    } finally {
+                        safeDel(ycrcb); safeDel(channels); safeDel(yChannel);
+                    }
                 } else {
-                    let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(51, 51));
-                    cv.morphologyEx(outGray, bgEstimate, cv.MORPH_DILATE, bgKernel); 
-                    cv.GaussianBlur(bgEstimate, bgEstimate, new cv.Size(51, 51), 0, 0);
-                    bgKernel.delete();
+                    transformed.copyTo(colorProcessed);
                 }
-                let divided = new cv.Mat(); 
-                cv.divide(outGray, bgEstimate, divided, 255, -1);
-                divided.convertTo(bleachedGray, -1, alpha, beta);
-                bgEstimate.delete(); divided.delete();
-            } else {
-                outGray.convertTo(bleachedGray, -1, alpha, beta);
+
+                if (sat !== 1.0) {
+                    let hsv = new cv.Mat();
+                    let channels = new cv.MatVector();
+                    let s = null;
+                    let tempRgb = new cv.Mat();
+                    try {
+                        cv.cvtColor(colorProcessed, hsv, cv.COLOR_RGBA2RGB);
+                        cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
+                        cv.split(hsv, channels);
+                        s = channels.get(1);
+                        s.convertTo(s, -1, sat, 0);
+                        cv.merge(channels, hsv);
+                        cv.cvtColor(hsv, tempRgb, cv.COLOR_HSV2RGB);
+                        cv.cvtColor(tempRgb, colorProcessed, cv.COLOR_RGB2RGBA);
+                    } finally {
+                        safeDel(hsv); safeDel(channels); safeDel(s); safeDel(tempRgb);
+                    }
+                }
+
+                colorProcessed.convertTo(finalMat, -1, alpha, beta);
+            } finally {
+                safeDel(colorProcessed);
             }
-            
-            if (filterMode === 'THRESHOLD') { 
-                let thresh = new cv.Mat();
-                cv.threshold(bleachedGray, thresh, 175, 255, cv.THRESH_BINARY);
-                cv.cvtColor(thresh, finalMat, cv.COLOR_GRAY2RGBA);
-                thresh.delete();
-            } else { 
-                // GRAYSCALE / DOC SCANNER
-                cv.cvtColor(bleachedGray, finalMat, cv.COLOR_GRAY2RGBA);
+        } else {
+            let outGray = new cv.Mat();
+            let bleachedGray = new cv.Mat();
+            try {
+                cv.cvtColor(transformed, outGray, cv.COLOR_RGBA2GRAY);
+
+                if (shadowRemovalActive) {
+                    let bgEstimate = new cv.Mat();
+                    let divided = new cv.Mat();
+                    try {
+                        let maxShadowDim = 520;
+                        let shadowScale = Math.min(1, maxShadowDim / Math.max(1, outGray.cols, outGray.rows));
+                        if (shadowScale < 0.99) {
+                            let smallW = Math.max(32, Math.round(outGray.cols * shadowScale));
+                            let smallH = Math.max(32, Math.round(outGray.rows * shadowScale));
+                            let smallGray = new cv.Mat();
+                            let smallBg = new cv.Mat();
+                            let kSize = Math.max(15, Math.round(45 * shadowScale) | 1);
+                            let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(kSize, kSize));
+                            try {
+                                cv.resize(outGray, smallGray, new cv.Size(smallW, smallH), 0, 0, cv.INTER_AREA);
+                                cv.morphologyEx(smallGray, smallBg, cv.MORPH_DILATE, bgKernel);
+                                cv.GaussianBlur(smallBg, smallBg, new cv.Size(kSize, kSize), 0, 0);
+                                cv.resize(smallBg, bgEstimate, outGray.size(), 0, 0, cv.INTER_LINEAR);
+                            } finally {
+                                safeDel(smallGray); safeDel(smallBg); safeDel(bgKernel);
+                            }
+                        } else {
+                            let bgKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(45, 45));
+                            try {
+                                cv.morphologyEx(outGray, bgEstimate, cv.MORPH_DILATE, bgKernel);
+                                cv.GaussianBlur(bgEstimate, bgEstimate, new cv.Size(45, 45), 0, 0);
+                            } finally {
+                                safeDel(bgKernel);
+                            }
+                        }
+                        cv.divide(outGray, bgEstimate, divided, 255, -1);
+                        divided.convertTo(bleachedGray, -1, alpha, beta);
+                    } finally {
+                        safeDel(bgEstimate); safeDel(divided);
+                    }
+                } else {
+                    outGray.convertTo(bleachedGray, -1, alpha, beta);
+                }
+
+                if (filterMode === 'THRESHOLD') {
+                    let thresh = new cv.Mat();
+                    try {
+                        cv.threshold(bleachedGray, thresh, 175, 255, cv.THRESH_BINARY);
+                        cv.cvtColor(thresh, finalMat, cv.COLOR_GRAY2RGBA);
+                    } finally {
+                        safeDel(thresh);
+                    }
+                } else {
+                    cv.cvtColor(bleachedGray, finalMat, cv.COLOR_GRAY2RGBA);
+                }
+            } finally {
+                safeDel(outGray); safeDel(bleachedGray);
             }
-            outGray.delete(); 
-            bleachedGray.delete();
         }
 
-        // Apply Unsharp Mask if sharpness > 0
         if (sharpness > 0) {
             let blurredImage = new cv.Mat();
-            cv.GaussianBlur(finalMat, blurredImage, new cv.Size(0, 0), 3);
-            cv.addWeighted(finalMat, 1.0 + sharpness, blurredImage, -sharpness, 0, finalMat);
-            blurredImage.delete();
+            try {
+                cv.GaussianBlur(finalMat, blurredImage, new cv.Size(0, 0), 3);
+                cv.addWeighted(finalMat, 1.0 + sharpness, blurredImage, -sharpness, 0, finalMat);
+            } finally {
+                safeDel(blurredImage);
+            }
         }
 
-        let canvasDst = document.getElementById('canvas-dst'); 
-        tempCurrentCroppedCanvas = document.createElement('canvas'); 
-        tempCurrentCroppedCanvas.width = finalMat.cols; 
-        tempCurrentCroppedCanvas.height = finalMat.rows;
-        let tempCtx = tempCurrentCroppedCanvas.getContext('2d');
+        const outCanvas = document.createElement('canvas'); 
+        outCanvas.width = finalMat.cols; 
+        outCanvas.height = finalMat.rows;
+        let tempCtx = outCanvas.getContext('2d');
         tempCtx.imageSmoothingEnabled = true;
         tempCtx.imageSmoothingQuality = 'high';
-        cv.imshow(tempCurrentCroppedCanvas, finalMat);
-        
-        if (currentMode === 'DOC') { 
-            if (canvasDst) {
-                canvasDst.style.display = 'block';
-                canvasDst.width = finalMat.cols;
-                canvasDst.height = finalMat.rows;
-                let viewportDst = document.getElementById('viewport-dst');
-                let vpDstW = viewportDst && viewportDst.clientWidth > 100 ? viewportDst.clientWidth : 500;
-                let vpDstH = viewportDst && viewportDst.clientHeight > 100 ? viewportDst.clientHeight : 500;
-                let dstScale = Math.min(1.0, (vpDstW - 32) / finalMat.cols, (vpDstH - 32) / finalMat.rows);
-                let dstDisplayW = Math.max(150, Math.round(finalMat.cols * dstScale));
-                let dstDisplayH = Math.max(150, Math.round(finalMat.rows * dstScale));
-                canvasDst.style.width = dstDisplayW + 'px';
-                canvasDst.style.height = dstDisplayH + 'px';
-                let dstCtx = canvasDst.getContext('2d');
-                dstCtx.imageSmoothingEnabled = true;
-                dstCtx.imageSmoothingQuality = 'high';
-                cv.imshow('canvas-dst', finalMat);
-            }
-            let docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
-            if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
-            if (imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = tempCurrentCroppedCanvas; 
-        } else { 
-            let s2 = document.getElementById('screen2-title');
-            if (s2) s2.innerText = "ID Slots Preview"; 
-            drawIDPreviewComposite();
-        }
+        cv.imshow(outCanvas, finalMat);
 
-        const btnSaveImg = document.getElementById('btn-save-img');
-        if (btnSaveImg) btnSaveImg.disabled = false;
-        const btnPrintDoc = document.getElementById('btn-print-doc');
-        if (btnPrintDoc) btnPrintDoc.disabled = false;
-        const btnDocSendTo = document.getElementById('btn-doc-send-to');
-        if (btnDocSendTo) btnDocSendTo.disabled = false;
-
+        commitTransformedCanvasToUI(outCanvas);
+    } catch (cvErr) {
+        console.warn('OpenCV transform warning:', cvErr);
+        const fallbackCanvas = renderCanvasFallbackPreview(hiddenCanvas, displayW, displayH);
+        if (fallbackCanvas) commitTransformedCanvasToUI(fallbackCanvas);
     } finally {
-        baseSrc.delete(); 
-        srcPts.delete(); 
-        dstPts.delete(); 
-        M_trans.delete(); 
-        transformed.delete(); 
-        finalMat.delete();
+        safeDel(baseSrc);
+        safeDel(srcPts);
+        safeDel(dstPts);
+        safeDel(M_trans);
+        safeDel(transformed);
+        safeDel(finalMat);
+        if (workingCanvas) {
+            workingCanvas.width = 1;
+            workingCanvas.height = 1;
+        }
     }
 }
 
@@ -2524,7 +3007,7 @@ function drawIDPreviewComposite() {
 
 function saveCurrentPairToBucket() {
     if (!idLeftCanvas && !idRightCanvas) { 
-        alert("Load content into slots first before saving!"); 
+        showStudioNotice("Load content into slots first before saving!", "err"); 
         return; 
     }
     let savedLeft = null; 
@@ -2645,7 +3128,7 @@ function loadBucketPairToWorkspace(index) {
 function printScannedDocument() { 
     let activeCanvas = getOrGenerateCroppedCanvas();
     if (!activeCanvas) { 
-        alert("Please load or select an image first!"); 
+        showStudioNotice("Please load or select an image first!", "err"); 
         return; 
     } 
     openDocPrintPreview(); 
@@ -2730,11 +3213,11 @@ async function confirmDocPrintPreview() {
  */
 async function printIDCards(isSingle) {
     if (isSingle && !idLeftCanvas && !idRightCanvas) { 
-        alert("No card assigned inside slots!"); 
+        showStudioNotice("No card assigned inside slots!", "err"); 
         return; 
     }
     if (!isSingle && (!idLeftCanvas || !idRightCanvas)) { 
-        alert("Both left and right slots must be assigned for side-by-side printing!"); 
+        showStudioNotice("Both left and right slots must be assigned for side-by-side printing!", "err"); 
         return; 
     }
     
@@ -2847,7 +3330,7 @@ function processAllImages() {
     if (!isOpenCvAvailable()) {
         if (typeof window !== 'undefined' && window._cvLoadError) {
             showOpenCvStatusBanner('error');
-            alert('Document scanning engine (OpenCV) failed to load. Click "Retry Engine" and try again.');
+            showStudioNotice('Document scanning engine (OpenCV) failed to load. Click "Retry Engine" and try again.', 'err');
             return;
         }
         if (btnOpt) {
@@ -2882,7 +3365,7 @@ function processAllImages() {
                 btnOpt.disabled = false;
                 btnOpt.innerText = originalText;
             }
-            alert(`✅ Batch optimization completed! Applied settings to all ${imageArray.length} page(s).`);
+            showStudioNotice(`Batch optimization completed for all ${imageArray.length} page(s).`, 'ok');
             return; 
         }
 
@@ -2892,11 +3375,11 @@ function processAllImages() {
 
         setActiveImage(idx); 
         setTimeout(() => { 
-            processImageTransform(); 
+            processImageTransform({ isLive: false }); 
             setTimeout(() => { 
                 chainProcess(idx + 1); 
-            }, 80); 
-        }, 80);
+            }, 60); 
+        }, 60);
     };
     chainProcess(0);
 }
@@ -2944,7 +3427,7 @@ function initDocPrintDrag() {
     });
 }
 
-window.addEventListener('load', initDocPrintDrag);
+onDomReady(initDocPrintDrag);
 
 // Universal Image Download Filename Modal state and handlers
 let pendingDownloadDataUrl = null;
@@ -3172,7 +3655,7 @@ async function confirmDownloadFilenameModal() {
 function saveAsImage() { 
     let activeCanvas = getOrGenerateCroppedCanvas();
     if (!activeCanvas) {
-        alert("Please load or select an image first!");
+        showStudioNotice("Please load or select an image first!", "err");
         return;
     }
     let dataUrl = activeCanvas.toDataURL('image/jpeg', 0.95);
@@ -3325,7 +3808,7 @@ async function saveAllToPDF() {
                     btnPdf.disabled = imageArray.length === 0;
                     btnPdf.innerText = prevText || 'Download PDF';
                 }
-                alert((loadErr && loadErr.message) ? loadErr.message : 'PDF generator library (jsPDF) failed to load. Please retry.');
+                showStudioNotice((loadErr && loadErr.message) ? loadErr.message : 'PDF generator library (jsPDF) failed to load. Please retry.', 'err');
                 return;
             }
         }
@@ -3337,7 +3820,7 @@ async function saveAllToPDF() {
             btnPdf.disabled = imageArray.length === 0;
             btnPdf.innerText = prevText || 'Download PDF';
         }
-        alert('PDF generator library (jsPDF) is not loaded yet. Please try again.');
+        showStudioNotice('PDF generator library (jsPDF) is not loaded yet. Please try again.', 'err');
         return;
     }
 
@@ -3372,7 +3855,7 @@ async function saveAllToPDF() {
         }
     } catch (err) {
         console.error('saveAllToPDF failed:', err);
-        alert((err && err.message) ? `Failed to export PDF: ${err.message}` : 'Failed to export PDF. Please ensure all images are loaded and try again.');
+        showStudioNotice((err && err.message) ? `Failed to export PDF: ${err.message}` : 'Failed to export PDF. Please ensure all images are loaded and try again.', 'err');
     } finally {
         isSavingAllToPdf = false;
         if (btnPdf) {
@@ -3871,9 +4354,9 @@ async function sendStudioTo(studioType, destination) {
         : getDocStudioTransferItems(singleOnly);
 
     if (!items || items.length === 0) {
-        alert(studioType === 'id'
+        showStudioNotice(studioType === 'id'
             ? 'Please upload an ID card image or assign a Front/Back card slot first!'
-            : 'Please upload or scan at least one document image first!');
+            : 'Please upload or scan at least one document image first!', 'err');
         return;
     }
 

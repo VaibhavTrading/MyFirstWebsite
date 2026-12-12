@@ -110,18 +110,116 @@ let _preserveAdjustmentsDuringRestore = false;
 const _editorSaveTimers = {};
 const _pdfOptSourceBlobs = new Map();
 
+const _editorActiveObjectUrls = new Set();
+
+const MAX_EDITOR_INPUT_DIM = 2400;
+let _editorProgInterval = null;
+const _editorRestoredKinds = new Set();
+
+function trackEditorObjectUrl(url) {
+    if (url && typeof url === 'string' && url.startsWith('blob:')) {
+        _editorActiveObjectUrls.add(url);
+    }
+    return url;
+}
+
+function revokeAllEditorObjectUrls() {
+    _editorActiveObjectUrls.forEach((u) => {
+        try { URL.revokeObjectURL(u); } catch (_) {}
+    });
+    _editorActiveObjectUrls.clear();
+}
+
+function canvasToTrackedUrl(canvas, mime = 'image/png', quality = 0.94) {
+    return new Promise((resolve) => {
+        if (!canvas || !canvas.toBlob) {
+            const d = canvas ? canvas.toDataURL(mime, quality) : '';
+            resolve({ url: d, size: d ? Math.round((d.length * 3) / 4) : 0 });
+            return;
+        }
+        canvas.toBlob((blob) => {
+            if (!blob) {
+                const d = canvas.toDataURL(mime, quality);
+                resolve({ url: d, size: d ? Math.round((d.length * 3) / 4) : 0 });
+                return;
+            }
+            const url = trackEditorObjectUrl(URL.createObjectURL(blob));
+            resolve({ url, size: blob.size });
+        }, mime, quality);
+    });
+}
+
+function promptEditorDialog(title, subtitle, defaultValue = '', isPassword = false) {
+    if (typeof window !== 'undefined' && typeof window.promptStudioTextDialog === 'function') {
+        return window.promptStudioTextDialog(title, subtitle, defaultValue, isPassword);
+    }
+    return new Promise((resolve) => {
+        if (typeof document === 'undefined' || !document.body) {
+            resolve(null);
+            return;
+        }
+        const backdrop = document.createElement('div');
+        backdrop.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,0.52);display:flex;align-items:center;justify-content:center;padding:16px;';
+        const card = document.createElement('div');
+        card.style.cssText = 'width:100%;max-width:400px;background:#ffffff;border-radius:12px;padding:18px 20px;box-shadow:0 20px 50px rgba(15,23,42,0.28);border:1px solid #e2e8f0;';
+        const h = document.createElement('h3');
+        h.style.cssText = 'margin:0 0 6px 0;font-size:15px;font-weight:800;color:#0f172a;';
+        h.textContent = title || 'Input Required';
+        const p = document.createElement('p');
+        p.style.cssText = 'margin:0 0 12px 0;font-size:12.5px;color:#475569;line-height:1.45;white-space:pre-line;';
+        p.textContent = subtitle || '';
+        const inp = document.createElement('input');
+        inp.type = isPassword ? 'password' : 'text';
+        inp.value = defaultValue || '';
+        inp.style.cssText = 'width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1;font-size:13.5px;margin-bottom:14px;outline:none;';
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.style.cssText = 'padding:7px 14px;border-radius:7px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;font-size:12.5px;font-weight:600;cursor:pointer;';
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.textContent = 'Continue';
+        okBtn.style.cssText = 'padding:7px 14px;border-radius:7px;border:none;background:#4338ca;color:#ffffff;font-size:12.5px;font-weight:700;cursor:pointer;';
+        let settled = false;
+        const finish = (v) => {
+            if (settled) return;
+            settled = true;
+            if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+            resolve(v);
+        };
+        cancelBtn.onclick = () => finish(null);
+        okBtn.onclick = () => finish(inp.value);
+        inp.onkeydown = (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); finish(inp.value); }
+            else if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+        };
+        backdrop.onclick = (e) => { if (e.target === backdrop) finish(null); };
+        actions.appendChild(cancelBtn);
+        actions.appendChild(okBtn);
+        card.appendChild(h);
+        if (subtitle) card.appendChild(p);
+        card.appendChild(inp);
+        card.appendChild(actions);
+        backdrop.appendChild(card);
+        document.body.appendChild(backdrop);
+        setTimeout(() => { try { inp.focus(); inp.select(); } catch (_) {} }, 20);
+    });
+}
+
 async function urlToBlobSafe(url) {
     if (!url || typeof url !== 'string') return null;
     try {
-        if (url.startsWith('data:')) {
-            return dataUrlToBlobSync(url);
-        }
-        if (url.startsWith('blob:') || url.startsWith('http://') || url.startsWith('https://')) {
+        if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('http://') || url.startsWith('https://')) {
             const resp = await fetch(url);
-            if (!resp.ok) return null;
-            return await resp.blob();
+            if (resp.ok) return await resp.blob();
+            if (url.startsWith('data:')) return dataUrlToBlobSync(url);
         }
     } catch (e) {
+        if (url.startsWith('data:')) {
+            try { return dataUrlToBlobSync(url); } catch (_) {}
+        }
         console.warn('urlToBlobSafe warning:', e);
     }
     return null;
@@ -451,11 +549,12 @@ async function crossItemToFile(item, index = 0) {
     let dataUrl = item.dataUrl || null;
 
     if (!blob && dataUrl) {
-        if (dataUrl.startsWith('data:')) {
-            blob = dataUrlToBlobSync(dataUrl);
-        } else {
+        try {
             const resp = await fetch(dataUrl);
-            blob = await resp.blob();
+            if (resp.ok) blob = await resp.blob();
+        } catch (_) {}
+        if (!blob && dataUrl.startsWith('data:')) {
+            blob = dataUrlToBlobSync(dataUrl);
         }
     }
     if (!dataUrl && blob) {
@@ -907,11 +1006,27 @@ window.openSendToMenu = openSendToMenu;
 
 
 // ═══ UNDO / REDO ═══
-function pushHistory(url, label) {
-    HISTORY = HISTORY.slice(0, HIST_IDX + 1);
-    HISTORY.push({ url, label });
-    if (HISTORY.length > 10) HISTORY.shift();
+function pushHistory(url, label, byteSize = 0) {
+    const truncated = HISTORY.slice(0, HIST_IDX + 1);
+    const evicted = HISTORY.slice(HIST_IDX + 1);
+    HISTORY = truncated;
+    HISTORY.push({ url, label, byteSize });
+    if (HISTORY.length > 8) {
+        const dropped = HISTORY.shift();
+        if (dropped) evicted.push(dropped);
+    }
     HIST_IDX = HISTORY.length - 1;
+
+    // Cleanly revoke any evicted blob: URLs no longer referenced
+    evicted.forEach((entry) => {
+        if (!entry || !entry.url || !entry.url.startsWith('blob:')) return;
+        const stillUsed = HISTORY.some(h => h && h.url === entry.url) || RESULT === entry.url || (IMG && IMG.src === entry.url);
+        if (!stillUsed) {
+            try { URL.revokeObjectURL(entry.url); } catch (_) {}
+            _editorActiveObjectUrls.delete(entry.url);
+        }
+    });
+
     updateURBtns();
 }
 
@@ -945,11 +1060,19 @@ function applyHistory(idx) {
         }
         if (origImg) origImg.src = s.url;
         if (resInfo) {
-            const kb = ((s.url.split(',')[1].length * 3 / 4) / 1024).toFixed(1);
-            resInfo.textContent = `${img.width}×${img.height}px | ~${kb}KB`;
+            let kbStr = '';
+            if (s.byteSize && s.byteSize > 0) {
+                kbStr = ` | ~${(s.byteSize / 1024).toFixed(1)}KB`;
+            } else if (s.url && s.url.startsWith('data:')) {
+                const kb = (((s.url.split(',')[1] || '').length * 3 / 4) / 1024).toFixed(1);
+                kbStr = ` | ~${kb}KB`;
+            } else if (idx === 0 && IMG_FILE && IMG_FILE.size) {
+                kbStr = ` | ~${(IMG_FILE.size / 1024).toFixed(1)}KB`;
+            }
+            resInfo.textContent = `${img.width}×${img.height}px${kbStr}`;
         }
         updateImageInfoBar(img, s.url, FNAME, IMG_FILE);
-        scheduleEditorSessionSave('editor', 250);
+        scheduleEditorSessionSave('editor', 450);
     };
     img.src = s.url;
     showEditorStatus(`${HIST_IDX < idx + 1 ? '↩' : '↪'}: ${s.label}`, 'info');
@@ -1026,6 +1149,7 @@ function deleteEditorImage() {
     FNAME = 'image';
     HISTORY = [];
     HIST_IDX = -1;
+    revokeAllEditorObjectUrls();
     
     const livePreviewImg = document.getElementById('livePreviewImg');
     const origImg = document.getElementById('origImg');
@@ -1249,33 +1373,110 @@ function switchTool(id, btn, skipRouteSync = false) {
             window.MonuRouter.syncToolRoute(EDITOR_CLEAN_ROUTES[id]);
         }
     }
+    if (!skipRouteSync && typeof restoreSessionForTool === 'function') {
+        restoreSessionForTool(id);
+    }
     if (!skipRouteSync && !_restoringEditorSession && IMG && !isStandalone) {
-        scheduleEditorSessionSave('editor', 250);
+        scheduleEditorSessionSave('editor', 450);
     }
 }
 
 // ═══ LOAD IMAGE (EDITOR) ═══
+async function normalizeEditorUploadedImage(img, file, rawObjUrl) {
+    const rawW = img.naturalWidth || img.width || 1;
+    const rawH = img.naturalHeight || img.height || 1;
+    const maxDim = Math.max(rawW, rawH);
+    if (maxDim <= MAX_EDITOR_INPUT_DIM) {
+        return { img, url: rawObjUrl, file };
+    }
+
+    const finalScale = MAX_EDITOR_INPUT_DIM / maxDim;
+    const targetW = Math.max(1, Math.round(rawW * finalScale));
+    const targetH = Math.max(1, Math.round(rawH * finalScale));
+    let curCanvas = null;
+    let srcDrawable = img;
+    let curW = rawW;
+    let curH = rawH;
+
+    while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
+        const nextW = Math.max(targetW, Math.round(curW * 0.5));
+        const nextH = Math.max(targetH, Math.round(curH * 0.5));
+        const stepC = document.createElement('canvas');
+        stepC.width = nextW;
+        stepC.height = nextH;
+        const sctx = stepC.getContext('2d');
+        sctx.imageSmoothingEnabled = true;
+        sctx.imageSmoothingQuality = 'high';
+        sctx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, nextW, nextH);
+        if (curCanvas) { curCanvas.width = 1; curCanvas.height = 1; }
+        curCanvas = stepC;
+        srcDrawable = stepC;
+        curW = nextW;
+        curH = nextH;
+        await new Promise(r => setTimeout(r, 0));
+    }
+
+    const out = document.createElement('canvas');
+    out.width = targetW;
+    out.height = targetH;
+    const octx = out.getContext('2d');
+    const isPngLike = !!(file && (/image\/(png|webp|gif|svg)/i.test(file.type || '') || /\.(png|webp|gif|svg)$/i.test(file.name || '')));
+    if (!isPngLike) {
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, targetW, targetH);
+    }
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+    octx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, targetW, targetH);
+    if (curCanvas) { curCanvas.width = 1; curCanvas.height = 1; }
+
+    const mime = isPngLike ? 'image/png' : 'image/jpeg';
+    const normBlob = await new Promise((res) => out.toBlob(res, mime, isPngLike ? undefined : 0.94));
+    out.width = 1;
+    out.height = 1;
+    if (!normBlob) {
+        return { img, url: rawObjUrl, file };
+    }
+    const normUrl = trackEditorObjectUrl(URL.createObjectURL(normBlob));
+    const normImg = await new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = rej;
+        im.src = normUrl;
+    });
+    return { img: normImg, url: normUrl, file };
+}
+
 function loadEditorImg(input) {
-    const file = input.files[0];
+    const file = (input instanceof File || input instanceof Blob)
+        ? input
+        : (input && input.files && input.files[0]);
     if (!file) return;
+    if (input && input.files && 'value' in input) {
+        try { input.value = ''; } catch (_) {}
+    }
     if (window.MonuSessionManager && window.MonuSessionManager.setProcessingLocation) {
         window.MonuSessionManager.setProcessingLocation('BROWSER');
     }
     IMG_FILE = file;
-    FNAME = file.name.replace(/\.[^/.]+$/, '');
+    FNAME = (file.name || 'image').replace(/\.[^/.]+$/, '');
     showEditorProgress(true);
-    const reader = new FileReader();
-    reader.onload = e => {
-        const img = new Image();
-        img.onload = () => {
+
+    const objUrl = trackEditorObjectUrl(URL.createObjectURL(file));
+    const img = new Image();
+    img.onload = async () => {
+        try {
+            const norm = await normalizeEditorUploadedImage(img, file, objUrl);
+            const activeImg = norm.img;
+            const activeUrl = norm.url;
+
             resetCompressBaseImage();
             RESULT = null;
             if (typeof cropDirty !== 'undefined') cropDirty = false;
-            IMG = img;
+            IMG = activeImg;
             resetCompressStatsCard();
             HISTORY = [];
             HIST_IDX = -1;
-            const src = e.target.result;
             const origImg = document.getElementById('origImg');
             const livePreviewImg = document.getElementById('livePreviewImg');
             const resInfo = document.getElementById('resInfo');
@@ -1287,9 +1488,9 @@ function loadEditorImg(input) {
             const uploadZone = document.getElementById('editorUploadZone');
             const singlePreview = document.getElementById('editorSinglePreview');
 
-            if (origImg) origImg.src = src;
+            if (origImg) origImg.src = activeUrl;
             if (livePreviewImg) {
-                livePreviewImg.src = src;
+                livePreviewImg.src = activeUrl;
                 livePreviewImg.style.filter = 'none';
                 livePreviewImg.style.transform = '';
             }
@@ -1298,11 +1499,11 @@ function loadEditorImg(input) {
             if (resInfo) resInfo.textContent = 'Adjust controls to render preview';
             finishEditorProgress();
             showEditorStatus('✅ Image loaded! Select any editing tool.', 'ok');
-            pushHistory(src, 'Original');
-            updateImageInfoBar(img, src, FNAME, file);
+            pushHistory(activeUrl, 'Original', file.size || 0);
+            updateImageInfoBar(activeImg, activeUrl, FNAME, file);
             updateEditorFilenameUI(true);
-            if (rW) rW.placeholder = img.width;
-            if (rH) rH.placeholder = img.height;
+            if (rW) rW.placeholder = activeImg.width;
+            if (rH) rH.placeholder = activeImg.height;
             if (changeImgBtn) changeImgBtn.style.display = '';
             if (resetImgBtn) resetImgBtn.style.display = '';
             if (deleteImgBtn) deleteImgBtn.style.display = '';
@@ -1312,11 +1513,18 @@ function loadEditorImg(input) {
             }
 
             switchTool(TOOL, null, true);
-            scheduleEditorSessionSave('editor', 200);
-        };
-        img.src = e.target.result;
+            scheduleEditorSessionSave('editor', 550);
+        } catch (err) {
+            finishEditorProgress();
+            console.warn('loadEditorImg normalize error:', err);
+            showEditorStatus('⚠️ Failed to process this image file.', 'err');
+        }
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+        finishEditorProgress();
+        showEditorStatus('⚠️ Failed to decode this image file. Please try another JPG, PNG, or WEBP.', 'err');
+    };
+    img.src = objUrl;
 }
 
 // ═══ STATUS & PROGRESS ═══
@@ -1330,19 +1538,31 @@ function showEditorStatus(msg, type) {
 function showEditorProgress(v) {
     const pw = document.getElementById('editorProgressWrap');
     const pb = document.getElementById('editorProgressBar');
+    if (_editorProgInterval) {
+        clearInterval(_editorProgInterval);
+        _editorProgInterval = null;
+    }
     if (!pw || !pb) return;
     pw.classList.toggle('show', v);
     if (v) {
         let w = 0;
-        const iv = setInterval(() => {
-            w = Math.min(w + 3, 88);
+        pb.style.width = '0%';
+        _editorProgInterval = setInterval(() => {
+            w = Math.min(w + 4, 88);
             pb.style.width = w + '%';
-            if (w >= 88) clearInterval(iv);
+            if (w >= 88) {
+                clearInterval(_editorProgInterval);
+                _editorProgInterval = null;
+            }
         }, 25);
     }
 }
 
 function finishEditorProgress() {
+    if (_editorProgInterval) {
+        clearInterval(_editorProgInterval);
+        _editorProgInterval = null;
+    }
     const pw = document.getElementById('editorProgressWrap');
     const pb = document.getElementById('editorProgressBar');
     if (!pw || !pb) return;
@@ -1350,7 +1570,7 @@ function finishEditorProgress() {
     setTimeout(() => {
         pw.classList.remove('show');
         pb.style.width = '0%';
-    }, 400);
+    }, 350);
 }
 
 function getCanvas(w, h) {
@@ -1462,7 +1682,13 @@ function updateEditorFilenameUI(forceReset = false) {
     const extEl = document.getElementById('editorFilenameExt');
     
     const targetUrl = RESULT || (IMG ? IMG.src : '');
-    const ext = targetUrl.startsWith('data:image/png') ? 'png' : targetUrl.startsWith('data:image/webp') ? 'webp' : 'jpg';
+    let ext = 'jpg';
+    if (targetUrl.startsWith('data:image/png')) ext = 'png';
+    else if (targetUrl.startsWith('data:image/webp')) ext = 'webp';
+    else if (targetUrl.startsWith('blob:') && !RESULT && IMG_FILE && IMG_FILE.type) {
+        if (IMG_FILE.type === 'image/png') ext = 'png';
+        else if (IMG_FILE.type === 'image/webp') ext = 'webp';
+    }
     
     if (extEl) extEl.textContent = `.${ext}`;
     
@@ -1485,8 +1711,8 @@ function doEditorDownload() {
         doCrop(true);
     }
     const isCompressTool = TOOL === 'compress';
-    let targetBlob = (isCompressTool && COMPRESSED_RESULT && COMPRESSED_RESULT.blob) ? COMPRESSED_RESULT.blob : null;
-    let targetUrl = (targetBlob && COMPRESSED_RESULT.url) ? COMPRESSED_RESULT.url : (RESULT || (IMG ? IMG.src : ''));
+    let targetBlob = (isCompressTool && COMPRESSED_RESULT && COMPRESSED_RESULT.blob) ? COMPRESSED_RESULT.blob : (!RESULT && IMG_FILE instanceof Blob ? IMG_FILE : null);
+    let targetUrl = (isCompressTool && COMPRESSED_RESULT && COMPRESSED_RESULT.url) ? COMPRESSED_RESULT.url : (RESULT || (IMG ? IMG.src : ''));
 
     let ext = 'jpg';
     if (targetBlob && targetBlob.type) {
@@ -1505,6 +1731,9 @@ function doEditorDownload() {
         estKb = bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
     } else if (targetUrl.startsWith('data:')) {
         const bytes = Math.round((targetUrl.split(',')[1] || '').length * 3 / 4);
+        estKb = bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
+    } else if (IMG_FILE && IMG_FILE.size) {
+        const bytes = IMG_FILE.size;
         estKb = bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
     }
 
@@ -2556,20 +2785,18 @@ function getTrimCanvasFn() {
     return null;
 }
 
-function removeWhiteBorder(croppedCanvas) {
+function removeWhiteBorderWithInfo(croppedCanvas) {
     if (!croppedCanvas || !croppedCanvas.width || !croppedCanvas.height) {
-        return '';
+        return { url: '', w: 0, h: 0, trimmed: false, canvas: null };
     }
     const w = croppedCanvas.width;
     const h = croppedCanvas.height;
     const ctx = croppedCanvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return croppedCanvas.toDataURL('image/png');
+    if (!ctx) return { url: croppedCanvas.toDataURL('image/png'), w, h, trimmed: false, canvas: croppedCanvas };
 
     const imgData = ctx.getImageData(0, 0, w, h);
     const data = imgData.data;
 
-    // Identify content bounds so white/near-white or transparent outer border rows/cols
-    // are made transparent for trimCanvas without altering interior white pixels.
     const isBorderPixel = (idx) => {
         const a = data[idx + 3];
         if (a <= 10) return true;
@@ -2588,9 +2815,8 @@ function removeWhiteBorder(croppedCanvas) {
         top++;
     }
 
-    // If entire canvas is white/transparent, preserve original safely
     if (top >= h) {
-        return croppedCanvas.toDataURL('image/png');
+        return { url: croppedCanvas.toDataURL('image/png'), w, h, trimmed: false, canvas: croppedCanvas };
     }
 
     let bottom = h - 1;
@@ -2624,25 +2850,29 @@ function removeWhiteBorder(croppedCanvas) {
         right--;
     }
 
-    // Make outer white/transparent border pixels transparent so trim-canvas crops cleanly
-    if (top > 0 || bottom < h - 1 || left > 0 || right < w - 1) {
-        for (let y = 0; y < h; y++) {
-            for (let x = 0; x < w; x++) {
-                if (y < top || y > bottom || x < left || x > right) {
-                    data[(y * w + x) * 4 + 3] = 0;
-                }
-            }
-        }
-        ctx.putImageData(imgData, 0, 0);
+    const trimmed = (top > 0 || bottom < h - 1 || left > 0 || right < w - 1);
+    if (!trimmed) {
+        return { url: croppedCanvas.toDataURL('image/png'), w, h, trimmed: false, canvas: croppedCanvas };
     }
 
-    const trimFn = getTrimCanvasFn();
-    const trimmedCanvas = trimFn ? trimFn(croppedCanvas) : croppedCanvas;
-    return trimmedCanvas.toDataURL('image/png');
+    const tw = Math.max(1, right - left + 1);
+    const th = Math.max(1, bottom - top + 1);
+    const outCanvas = getCanvas(tw, th);
+    outCanvas.getContext('2d').drawImage(croppedCanvas, left, top, tw, th, 0, 0, tw, th);
+    return { url: outCanvas.toDataURL('image/png'), w: tw, h: th, trimmed: true, canvas: outCanvas };
+}
+
+function removeWhiteBorder(croppedCanvas) {
+    const res = removeWhiteBorderWithInfo(croppedCanvas);
+    if (res.canvas && res.canvas !== croppedCanvas) {
+        res.canvas.width = 1;
+        res.canvas.height = 1;
+    }
+    return res.url;
 }
 window.removeWhiteBorder = removeWhiteBorder;
 
-function doCrop(silentAutoCommit = false) {
+async function doCrop(silentAutoCommit = false) {
     if (!IMG) { if (!silentAutoCommit) showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     const x = Math.round(clamp(crop.x, 0, IMG.width)), y = Math.round(clamp(crop.y, 0, IMG.height));
     const w = Math.round(Math.min(crop.w, IMG.width - x)), h = Math.round(Math.min(crop.h, IMG.height - y));
@@ -2652,28 +2882,44 @@ function doCrop(silentAutoCommit = false) {
     c.getContext('2d').drawImage(IMG, x, y, w, h, 0, 0, w, h);
     const autoTrimEl = document.getElementById('cropAutoTrimWhite');
     const shouldTrim = !autoTrimEl || autoTrimEl.checked;
-    const url = shouldTrim ? removeWhiteBorder(c) : c.toDataURL('image/png');
-    const finalW = c.width || w;
-    const finalH = c.height || h;
+    let outCanvas = c;
+    let finalW = w;
+    let finalH = h;
+    if (shouldTrim) {
+        const res = removeWhiteBorderWithInfo(c);
+        if (res.canvas && res.canvas !== c) {
+            c.width = 1; c.height = 1;
+            outCanvas = res.canvas;
+        }
+        finalW = res.w;
+        finalH = res.h;
+    }
+    const { url } = await canvasToTrackedUrl(outCanvas, 'image/png');
+    outCanvas.width = 1; outCanvas.height = 1;
     resetCrop();
     setEditorResult(url, `Cropped ${finalW}×${finalH}px`, silentAutoCommit);
 }
 
-function trimCurrentImageBorder() {
+async function trimCurrentImageBorder() {
     if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     showEditorProgress(true);
     const origW = IMG.naturalWidth || IMG.width;
     const origH = IMG.naturalHeight || IMG.height;
     const c = getCanvas(origW, origH);
     c.getContext('2d').drawImage(IMG, 0, 0, origW, origH);
-    const cleanImageUrl = removeWhiteBorder(c);
-    if (c.width === origW && c.height === origH) {
+    const res = removeWhiteBorderWithInfo(c);
+    if (!res.trimmed) {
+        c.width = 1; c.height = 1;
         finishEditorProgress();
         showEditorStatus('ℹ️ No extra white or transparent border detected around the edges.', 'info');
         return;
     }
+    const outCanvas = res.canvas || c;
+    const { url } = await canvasToTrackedUrl(outCanvas, 'image/png');
+    if (outCanvas !== c) { c.width = 1; c.height = 1; }
+    outCanvas.width = 1; outCanvas.height = 1;
     resetCrop();
-    setEditorResult(cleanImageUrl, `Trimmed border (${c.width}×${c.height}px)`);
+    setEditorResult(url, `Trimmed border (${res.w}×${res.h}px)`);
 }
 window.trimCurrentImageBorder = trimCurrentImageBorder;
 
@@ -2792,7 +3038,7 @@ function adjustCropAngleStep(delta) {
     onCropAngleChange(cropRotationAngle + delta);
 }
 
-function applyCropRotation() {
+async function applyCropRotation() {
     if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     if (cropRotationAngle === 0) {
         showEditorStatus('ℹ️ Rotation angle is 0°. Select an angle from -180° to +180° to apply.', 'info');
@@ -2817,11 +3063,12 @@ function applyCropRotation() {
     cropRotationAngle = 0;
     onCropAngleChange(0);
 
-    const url = c.toDataURL('image/png');
+    const { url } = await canvasToTrackedUrl(c, 'image/png');
+    c.width = 1; c.height = 1;
     setEditorResult(url, `Rotated ${appliedAngle}°`);
 }
 
-function cropFlip(dir) {
+async function cropFlip(dir) {
     if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     showEditorProgress(true);
     const c = getCanvas(IMG.width, IMG.height), ctx = c.getContext('2d');
@@ -2831,10 +3078,12 @@ function cropFlip(dir) {
     ctx.drawImage(IMG, 0, 0);
     ctx.restore();
 
-    setEditorResult(c.toDataURL('image/png'), dir === 'h' ? 'Flipped Horizontal' : 'Flipped Vertical');
+    const { url } = await canvasToTrackedUrl(c, 'image/png');
+    c.width = 1; c.height = 1;
+    setEditorResult(url, dir === 'h' ? 'Flipped Horizontal' : 'Flipped Vertical');
 }
 
-function cropRotate(deg) {
+async function cropRotate(deg) {
     if (!IMG) { showEditorStatus('⚠️ Upload or import an image first.', 'err'); return; }
     showEditorProgress(true);
     let ang = ((deg % 360) + 360) % 360;
@@ -2849,7 +3098,9 @@ function cropRotate(deg) {
     cropRotationAngle = 0;
     onCropAngleChange(0);
 
-    setEditorResult(c.toDataURL('image/png'), `Rotated ${deg > 0 ? '+' : ''}${deg}°`);
+    const { url } = await canvasToTrackedUrl(c, 'image/png');
+    c.width = 1; c.height = 1;
+    setEditorResult(url, `Rotated ${deg > 0 ? '+' : ''}${deg}°`);
 }
 
 // ═══ 7. BRIGHTNESS, CONTRAST, SATURATION, HUE & PRO RGB COLOR BALANCE ═══
@@ -3089,11 +3340,19 @@ function showMetadata() {
     if (!IMG) return;
     const metaTable = document.getElementById('metaTable');
     if (!metaTable) return;
+    let estBytes = 0;
+    if (!RESULT && IMG_FILE && IMG_FILE.size) {
+        estBytes = IMG_FILE.size;
+    } else if (IMG.src && IMG.src.startsWith('data:')) {
+        estBytes = Math.round(((IMG.src.split(',')[1] || '').length * 3) / 4);
+    } else if (IMG_FILE && IMG_FILE.size) {
+        estBytes = IMG_FILE.size;
+    }
     const rows = [
         ['📄 Name / Label', FNAME || 'image'],
         ['🎨 Format', IMG_FILE ? IMG_FILE.type : 'image/png'],
         ['📐 Dimensions', `${IMG.width} × ${IMG.height} px`],
-        ['💾 Estimated Size', `${((IMG.src.length * 3 / 4) / 1024).toFixed(2)} KB`],
+        ['💾 Estimated Size', estBytes > 0 ? `${(estBytes / 1024).toFixed(2)} KB` : '—'],
         ['📊 Aspect Ratio', (() => {
             const g = (a, b) => b ? g(b, a % b) : a;
             const d = g(IMG.width, IMG.height);
@@ -3477,8 +3736,8 @@ async function runImg2Pdf() {
             if (triggerFn) {
                 triggerFn(url, defaultBase, 'pdf', dimStr, sizeStr, blob);
             } else {
-                const chosenName = prompt("Enter file name for compiled PDF:", defaultBase);
-                if (chosenName === null) return;
+                const chosenName = await promptEditorDialog('Save Compiled PDF', 'Enter file name for compiled PDF:', defaultBase, false);
+                if (chosenName === null) { URL.revokeObjectURL(url); return; }
                 const cleanName = chosenName.trim() ? chosenName.trim().replace(/\.pdf$/i, '') : defaultBase;
                 const a = document.createElement('a');
                 a.href = url;
@@ -3611,20 +3870,17 @@ async function loadPdfDocumentSafe(data, filename, onStatus) {
                     updatePassword(new Error('Password attempts exceeded'));
                     return;
                 }
-                let pwd = null;
-                try {
-                    const promptText = reason === 1
-                        ? `🔒 "${filename}" is password protected.\nPlease enter the PDF Password:`
-                        : `❌ Incorrect password for "${filename}".\nPlease enter the correct password:`;
-                    pwd = window.prompt(promptText);
-                } catch (e) {
-                    console.warn('window.prompt unavailable or restricted:', e);
-                }
-                if (pwd !== null && pwd !== '') {
-                    updatePassword(pwd);
-                } else {
-                    updatePassword(new Error('Password entry cancelled'));
-                }
+                const titleText = reason === 1 ? 'Password Protected PDF' : 'Incorrect PDF Password';
+                const subText = reason === 1
+                    ? `Enter the password for "${filename}":`
+                    : `Incorrect password for "${filename}". Please retry:`;
+                promptEditorDialog(titleText, subText, '', true).then((pwd) => {
+                    if (pwd !== null && pwd !== '') {
+                        updatePassword(pwd);
+                    } else {
+                        updatePassword(new Error('Password entry cancelled'));
+                    }
+                });
             }
         });
         return await loadingTask.promise;
@@ -3697,26 +3953,24 @@ async function addFilesToPdfOptimizer(files) {
                             addedCount++;
                         }
                     } else if (file.type.startsWith('image/') || file.name.match(/\.(jpe?g|png|webp|bmp|svg|avif|tiff?)$/i)) {
-                        const dataUrl = await new Promise((res, rej) => {
-                            const r = new FileReader();
-                            r.onload = e => res(e.target.result);
-                            r.onerror = rej;
-                            r.readAsDataURL(file);
-                        });
-                        const img = await new Promise((res, rej) => {
+                        const rawObjUrl = trackEditorObjectUrl(URL.createObjectURL(file));
+                        const rawImg = await new Promise((res, rej) => {
                             const im = new Image();
                             im.onload = () => res(im);
                             im.onerror = rej;
-                            im.src = dataUrl;
+                            im.src = rawObjUrl;
                         });
+                        const norm = await normalizeEditorUploadedImage(rawImg, file, rawObjUrl);
+                        const img = norm.img;
 
                         const maxDim = 180;
                         const scale = Math.min(maxDim / img.width, maxDim / img.height, 1);
                         const c = document.createElement('canvas');
-                        c.width = img.width * scale;
-                        c.height = img.height * scale;
+                        c.width = Math.max(1, Math.round(img.width * scale));
+                        c.height = Math.max(1, Math.round(img.height * scale));
                         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
                         const thumbUrl = c.toDataURL('image/jpeg', 0.85);
+                        c.width = 1; c.height = 1;
 
                         pdfOptPages.push({
                             id: 'img_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
@@ -4115,16 +4369,17 @@ function downloadPDF() {
     if (triggerFn) {
         triggerFn(url, defaultBase, 'pdf', dimStr, sizeStr, blob);
     } else {
-        const chosenName = prompt("Enter file name for optimized PDF:", defaultBase);
-        if (chosenName === null) return;
-        const cleanName = chosenName.trim() ? chosenName.trim().replace(/\.pdf$/i, '') : defaultBase;
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${cleanName}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        promptEditorDialog('Save Optimized PDF', 'Enter file name for optimized PDF:', defaultBase, false).then((chosenName) => {
+            if (chosenName === null) { URL.revokeObjectURL(url); return; }
+            const cleanName = chosenName.trim() ? chosenName.trim().replace(/\.pdf$/i, '') : defaultBase;
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${cleanName}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+        });
     }
     showEditorStatus('⬇️ Choose filename to download PDF.', 'ok');
 }
@@ -5058,39 +5313,7 @@ onEditorDomReady(() => {
                     fileInput.files = dt.files;
                     loadEditorImg(fileInput);
                 } catch (_) {
-                    const r = new FileReader();
-                    r.onload = ev => {
-                        IMG_FILE = f;
-                        FNAME = f.name.replace(/\.[^.]+$/, '');
-                        const img = new Image();
-                        img.onload = () => {
-                            resetCompressBaseImage();
-                            IMG = img;
-                            resetCompressStatsCard();
-                            HISTORY = [];
-                            HIST_IDX = -1;
-                            const src = ev.target.result;
-                            document.getElementById('origImg').src = src;
-                            document.getElementById('livePreviewImg').src = src;
-                            uz.style.display = 'none';
-                            const sp = document.getElementById('editorSinglePreview');
-                            if (sp) sp.style.display = 'flex';
-                            const chBtn = document.getElementById('changeImgBtn');
-                            const rsBtn = document.getElementById('resetImgBtn');
-                            const delBtn = document.getElementById('deleteImgBtn');
-                            if (chBtn) chBtn.style.display = '';
-                            if (rsBtn) rsBtn.style.display = '';
-                            if (delBtn) delBtn.style.display = '';
-                            pushHistory(src, 'Original');
-                            showEditorStatus('✅ Image loaded!', 'ok');
-                            updateImageInfoBar(img, src, FNAME, f);
-                            if (TOOL === 'crop') initCropDisplay();
-                            switchTool(TOOL, null, true);
-                            scheduleEditorSessionSave('editor', 200);
-                        };
-                        img.src = ev.target.result;
-                    };
-                    r.readAsDataURL(f);
+                    loadEditorImg(f);
                 }
             }
         });
@@ -5156,7 +5379,7 @@ onEditorDomReady(() => {
 
     // Persist form control updates across all editor / PDF modules
     [
-        'qualSlider', 'targetKB', 'compDpi', 'targetIncKB', 'incQualSlider',
+        'qualSlider', 'targetKB', 'minKB', 'maxKB', 'compDpi', 'targetIncKB', 'incQualSlider',
         'resizeUnitSelect', 'rW', 'rH', 'keepAR',
         'cropUnitSelect', 'cropW', 'cropH',
         'convFmt', 'convQual', 'convTargetKB',
@@ -5193,10 +5416,10 @@ onEditorDomReady(() => {
         }
     });
 
-    // Hydrate any cross-studio transfer first, then restore remaining saved sessions from IndexedDB
+    // Hydrate any cross-studio transfer first, then restore ONLY the active tool's saved session lazily
     (async () => {
         await checkPendingCrossStudioTransfer();
-        await restoreAllEditorSessions();
+        await restoreSessionForTool(TOOL);
     })();
 });
 
@@ -5207,16 +5430,25 @@ async function saveEditorMainSession() {
         return false;
     }
     try {
+        const imgSrc = IMG && IMG.src ? IMG.src : '';
         const imgBlob = IMG_FILE instanceof Blob
             ? IMG_FILE
-            : (IMG && IMG.src ? await urlToBlobSafe(IMG.src) : null);
+            : (imgSrc ? await urlToBlobSafe(imgSrc) : null);
         if (!imgBlob) return false;
 
-        const resultBlob = (RESULT && (!IMG || RESULT !== IMG.src)) ? await urlToBlobSafe(RESULT) : null;
+        const resultBlob = (RESULT && (!IMG || RESULT !== imgSrc)) ? await urlToBlobSafe(RESULT) : null;
         const savedHistory = [];
         for (const h of HISTORY.slice(-10)) {
             if (!h || !h.url) continue;
-            const b = await urlToBlobSafe(h.url);
+            await new Promise(r => setTimeout(r, 0));
+            let b = null;
+            if (h.url === imgSrc) {
+                b = imgBlob;
+            } else if (resultBlob && h.url === RESULT) {
+                b = resultBlob;
+            } else {
+                b = await urlToBlobSafe(h.url);
+            }
             if (b) savedHistory.push({ blob: b, label: h.label || 'Edit' });
         }
 
@@ -5240,6 +5472,8 @@ async function saveEditorMainSession() {
             controls: {
                 qualSlider: document.getElementById('qualSlider')?.value ?? '80',
                 targetKB: document.getElementById('targetKB')?.value ?? '',
+                minKB: document.getElementById('minKB')?.value ?? '',
+                maxKB: document.getElementById('maxKB')?.value ?? '',
                 compDpi: document.getElementById('compDpi')?.value ?? '300',
                 targetIncKB: document.getElementById('targetIncKB')?.value ?? '',
                 incQualSlider: document.getElementById('incQualSlider')?.value ?? '95',
@@ -5311,6 +5545,8 @@ async function restoreEditorMainSession() {
                 const qv = document.getElementById('qualVal');
                 if (qv && c.qualSlider !== undefined) qv.textContent = c.qualSlider + '%';
                 setVal('targetKB', c.targetKB);
+                setVal('minKB', c.minKB);
+                setVal('maxKB', c.maxKB);
                 setVal('compDpi', c.compDpi);
                 const dpiVal = document.getElementById('compDpiVal');
                 if (dpiVal && c.compDpi !== undefined) dpiVal.textContent = (c.compDpi || 300) + ' DPI';
@@ -5820,12 +6056,33 @@ async function restorePdfWatermarkSession() {
     }
 }
 
+function getSessionKindForTool(toolId) {
+    if (toolId === 'img2pdf') return 'img2pdf';
+    if (toolId === 'pdfcompress') return 'pdfopt';
+    if (toolId === 'pdfwatermark') return 'pdfwm';
+    return 'editor';
+}
+
+async function restoreSessionForTool(toolId) {
+    if (!window.ImagePDFEditorDB) return;
+    const kind = getSessionKindForTool(toolId);
+    if (_editorRestoredKinds.has(kind)) return;
+    _editorRestoredKinds.add(kind);
+    if (kind === 'img2pdf') {
+        await restoreImg2PdfSession();
+    } else if (kind === 'pdfopt') {
+        await restorePdfOptSession();
+    } else if (kind === 'pdfwm') {
+        await restorePdfWatermarkSession();
+    } else {
+        await restoreEditorMainSession();
+    }
+}
+window.restoreSessionForTool = restoreSessionForTool;
+
 async function restoreAllEditorSessions() {
     if (!window.ImagePDFEditorDB) return;
-    await restoreEditorMainSession();
-    await restoreImg2PdfSession();
-    await restorePdfOptSession();
-    await restorePdfWatermarkSession();
+    await restoreSessionForTool(TOOL);
 }
 
 window.clearAllEditorSessions = async function() {

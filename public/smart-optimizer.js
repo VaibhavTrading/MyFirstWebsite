@@ -33,43 +33,42 @@
         }
     }
 
+    const yieldToMain = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    async function fallbackDataUrlToBlob(dataUrl, format) {
+        try {
+            const resp = await fetch(dataUrl);
+            if (resp.ok) return await resp.blob();
+        } catch (_) {}
+        const b64 = dataUrl.split(',')[1] || '';
+        const byteStr = atob(b64);
+        const ia = new Uint8Array(byteStr.length);
+        for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
+        return new Blob([ia], { type: format });
+    }
+
     // Convert canvas to Blob (Actual authoritative byte measurement)
     function canvasToBlobAsync(canvas, format, quality) {
         return new Promise((resolve) => {
             if (canvas.convertToBlob) {
                 canvas.convertToBlob({ type: format, quality })
                     .then(blob => resolve(blob))
-                    .catch(() => {
+                    .catch(async () => {
                         const dataUrl = canvas.toDataURL(format, quality);
-                        const b64 = dataUrl.split(',')[1] || '';
-                        const byteStr = atob(b64);
-                        const ab = new ArrayBuffer(byteStr.length);
-                        const ia = new Uint8Array(ab);
-                        for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
-                        resolve(new Blob([ab], { type: format }));
+                        resolve(await fallbackDataUrlToBlob(dataUrl, format));
                     });
             } else if (canvas.toBlob) {
-                canvas.toBlob((blob) => {
+                canvas.toBlob(async (blob) => {
                     if (blob) {
                         resolve(blob);
                     } else {
                         const dataUrl = canvas.toDataURL(format, quality);
-                        const b64 = dataUrl.split(',')[1] || '';
-                        const byteStr = atob(b64);
-                        const ab = new ArrayBuffer(byteStr.length);
-                        const ia = new Uint8Array(ab);
-                        for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
-                        resolve(new Blob([ab], { type: format }));
+                        resolve(await fallbackDataUrlToBlob(dataUrl, format));
                     }
                 }, format, quality);
             } else {
                 const dataUrl = canvas.toDataURL(format, quality);
-                const b64 = dataUrl.split(',')[1] || '';
-                const byteStr = atob(b64);
-                const ab = new ArrayBuffer(byteStr.length);
-                const ia = new Uint8Array(ab);
-                for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
-                resolve(new Blob([ab], { type: format }));
+                fallbackDataUrlToBlob(dataUrl, format).then(resolve);
             }
         });
     }
@@ -88,37 +87,6 @@
         });
     }
 
-    /**
-     * NEW PROFESSIONAL IMAGE COMPRESSION ENGINE FROM SCRATCH
-     * 
-     * DEVELOPER ARCHITECTURE & ALGORITHM DESIGN:
-     * 1. TARGET SIZE MAXIMUM CONSTRAINT:
-     *    - Target size is specified in KB (`targetKB`). Converted to `targetBytes = Math.round(targetKB * 1024)`.
-     *    - Authoritative measurement is ALWAYS `blob.size` (actual encoded byte length).
-     *    - A candidate result is valid ONLY if `actualBytes <= targetBytes`. Target size is NEVER exceeded.
-     * 
-     * 2. STAGE A — QUALITY BINARY SEARCH AT 100% ORIGINAL RESOLUTION (1 TO 95):
-     *    - Preserves 100% original pixel resolution (`scale = 1.0`, `width = origW`, `height = origH`).
-     *    - Binary searches encoding quality in integer range [1, 95] (canvas quality 0.01..0.95).
-     *    - Every test renders directly from PRISTINE source `imgElement`. Zero cumulative re-compression loss.
-     *    - If Stage A finds a valid candidate (`blob.size <= targetBytes`), returns it directly. Original dimensions kept!
-     * 
-     * 3. STAGE B — RESOLUTION FALLBACK (TRIGGERED ONLY IF STAGE A FAILS):
-     *    - Triggered ONLY if quality = 1 at 100% original resolution STILL exceeds `targetBytes`.
-     *    - Reduces resolution scale (`scale < 1.0`) while strictly maintaining original aspect ratio.
-     *    - Evaluates candidate scale factors using adaptive resolution search and quality optimization.
-     *    - Prefers higher visual quality (e.g. Quality 60–85) at a smaller scale over Quality 1 at a larger scale.
-     *    - GUARANTEED DOWNSCALE LOOP: If scale search finishes without finding `blob.size <= targetBytes`,
-     *      progressively downscales scale until `blob.size <= targetBytes` IS ABSOLUTELY GUARANTEED!
-     * 
-     * 4. PNG HANDLING:
-     *    - PNG canvas encoding is lossless and ignores quality parameter in browser.
-     *    - Tests full 100% resolution first. If `blob.size <= targetBytes`, returns full resolution PNG.
-     *    - If `blob.size > targetBytes`, binary searches resolution scale for PNG until highest scale with `blob.size <= targetBytes` is found.
-     * 
-     * 5. NORMAL COMPRESSION MODE (targetKB <= 0):
-     *    - Preserves 100% original dimensions (scale = 1.0) and uses default / requested slider quality.
-     */
     async function compressImageToTargetSize(file, targetSizeKB, outputFormat = 'image/jpeg', options = {}) {
         if (!file) {
             throw new Error('compressImageToTargetSize: A valid image File, Blob, Image, or URL is required.');
@@ -171,7 +139,7 @@
         }
         const originalKB = parseFloat((originalBytes / 1024).toFixed(1));
 
-        // Helper: Render candidate from pristine original image with progressive step-down for crisp downscaling
+        // Helper: Render scaled canvas ONCE per scale with progressive mipmap step-down
         const createWorkCanvas = (w, h) => {
             if (typeof OffscreenCanvas !== 'undefined') {
                 return new OffscreenCanvas(w, h);
@@ -182,91 +150,87 @@
             return c;
         };
 
-        const renderCandidate = (scale, qualityInt) => {
-            return new Promise((resolve, reject) => {
-                const targetW = Math.max(1, Math.round(origW * scale));
-                const targetH = Math.max(1, Math.round(origH * scale));
+        let cachedScaleKey = '';
+        let cachedScaledCanvas = null;
 
-                let canvas;
-                let ctx;
-                try {
-                    // Progressive 0.5x mipmap step-down prevents moire & preserves sharpness when scale < 0.5
-                    let srcDrawable = imgElement;
-                    let curW = origW;
-                    let curH = origH;
-                    const tempCanvases = [];
+        const clearCachedScaledCanvas = () => {
+            if (cachedScaledCanvas) {
+                cachedScaledCanvas.width = 1;
+                cachedScaledCanvas.height = 1;
+                cachedScaledCanvas = null;
+                cachedScaleKey = '';
+            }
+        };
 
-                    while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
-                        const nextW = Math.max(targetW, Math.round(curW * 0.5));
-                        const nextH = Math.max(targetH, Math.round(curH * 0.5));
-                        const stepCanvas = createWorkCanvas(nextW, nextH);
-                        const stepCtx = stepCanvas.getContext('2d', { alpha: isPng });
-                        if (!stepCtx) break;
-                        if (!isPng) {
-                            stepCtx.fillStyle = '#FFFFFF';
-                            stepCtx.fillRect(0, 0, nextW, nextH);
-                        }
-                        stepCtx.imageSmoothingEnabled = true;
-                        stepCtx.imageSmoothingQuality = 'high';
-                        stepCtx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, nextW, nextH);
-                        tempCanvases.push(stepCanvas);
-                        srcDrawable = stepCanvas;
-                        curW = nextW;
-                        curH = nextH;
-                    }
+        const getScaledCanvas = (scale) => {
+            const targetW = Math.max(1, Math.round(origW * scale));
+            const targetH = Math.max(1, Math.round(origH * scale));
+            const key = `${targetW}x${targetH}`;
+            if (cachedScaledCanvas && cachedScaleKey === key) {
+                return { canvas: cachedScaledCanvas, width: targetW, height: targetH };
+            }
 
-                    canvas = createWorkCanvas(targetW, targetH);
-                    ctx = canvas.getContext('2d', { alpha: isPng });
-                    if (!ctx) {
-                        reject(new Error('Canvas 2D context creation failed.'));
-                        return;
-                    }
+            clearCachedScaledCanvas();
 
-                    // White backdrop for lossy image/jpeg and image/webp without alpha
-                    if (!isPng) {
-                        ctx.fillStyle = '#FFFFFF';
-                        ctx.fillRect(0, 0, targetW, targetH);
-                    }
+            // Progressive 0.5x mipmap step-down prevents moire & preserves sharpness when scale < 0.5
+            let srcDrawable = imgElement;
+            let curW = origW;
+            let curH = origH;
+            const tempCanvases = [];
 
-                    ctx.imageSmoothingEnabled = true;
-                    ctx.imageSmoothingQuality = 'high';
-                    ctx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, targetW, targetH);
-
-                    for (let tc of tempCanvases) {
-                        tc.width = 1;
-                        tc.height = 1;
-                    }
-                } catch (drawErr) {
-                    reject(drawErr);
-                    return;
+            while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
+                const nextW = Math.max(targetW, Math.round(curW * 0.5));
+                const nextH = Math.max(targetH, Math.round(curH * 0.5));
+                const stepCanvas = createWorkCanvas(nextW, nextH);
+                const stepCtx = stepCanvas.getContext('2d', { alpha: isPng });
+                if (!stepCtx) break;
+                if (!isPng) {
+                    stepCtx.fillStyle = '#FFFFFF';
+                    stepCtx.fillRect(0, 0, nextW, nextH);
                 }
+                stepCtx.imageSmoothingEnabled = true;
+                stepCtx.imageSmoothingQuality = 'high';
+                stepCtx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, nextW, nextH);
+                tempCanvases.push(stepCanvas);
+                srcDrawable = stepCanvas;
+                curW = nextW;
+                curH = nextH;
+            }
 
-                const clampedQ = Math.min(0.95, Math.max(0.01, qualityInt / 100.0));
-
-                if (canvas.convertToBlob) {
-                    canvas.convertToBlob({
-                        type: format,
-                        quality: isPng ? undefined : clampedQ
-                    }).then(blob => resolve({ blob, width: targetW, height: targetH, scale, qualityInt, qualityFloat: clampedQ }))
-                      .catch(reject);
-                } else if (canvas.toBlob) {
-                    canvas.toBlob((blob) => {
-                        if (blob) {
-                            resolve({ blob, width: targetW, height: targetH, scale, qualityInt, qualityFloat: clampedQ });
-                        } else {
-                            const dataUrl = canvas.toDataURL(format, clampedQ);
-                            const b64 = dataUrl.split(',')[1] || '';
-                            const byteStr = atob(b64);
-                            const ab = new ArrayBuffer(byteStr.length);
-                            const ia = new Uint8Array(ab);
-                            for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
-                            resolve({ blob: new Blob([ab], { type: format }), width: targetW, height: targetH, scale, qualityInt, qualityFloat: clampedQ });
-                        }
-                    }, format, isPng ? undefined : clampedQ);
-                } else {
-                    reject(new Error('HTML5 Canvas toBlob is not supported in this browser environment.'));
+            const canvas = createWorkCanvas(targetW, targetH);
+            const ctx = canvas.getContext('2d', { alpha: isPng });
+            if (!ctx) {
+                for (let tc of tempCanvases) {
+                    tc.width = 1;
+                    tc.height = 1;
                 }
-            });
+                throw new Error('Canvas 2D context creation failed.');
+            }
+
+            if (!isPng) {
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, targetW, targetH);
+            }
+
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, targetW, targetH);
+
+            for (let tc of tempCanvases) {
+                tc.width = 1;
+                tc.height = 1;
+            }
+
+            cachedScaledCanvas = canvas;
+            cachedScaleKey = key;
+            return { canvas, width: targetW, height: targetH };
+        };
+
+        const renderCandidate = async (scale, qualityInt) => {
+            const { canvas, width: targetW, height: targetH } = getScaledCanvas(scale);
+            const clampedQ = Math.min(0.95, Math.max(0.01, qualityInt / 100.0));
+            const blob = await canvasToBlobAsync(canvas, format, isPng ? undefined : clampedQ);
+            return { blob, width: targetW, height: targetH, scale, qualityInt, qualityFloat: clampedQ };
         };
 
         try {
@@ -327,6 +291,7 @@
                     let bestPng = null;
 
                     for (let iter = 0; iter < 12; iter++) {
+                        await yieldToMain();
                         if (shouldAbort && shouldAbort()) return { aborted: true };
                         const midScale = parseFloat(((loScale + hiScale) / 2).toFixed(4));
                         const cand = await renderCandidate(midScale, 100);
@@ -346,6 +311,7 @@
                     if (!bestPng) {
                         let emScale = 0.5;
                         while (emScale >= 0.002) {
+                            await yieldToMain();
                             if (shouldAbort && shouldAbort()) return { aborted: true };
                             const cand = await renderCandidate(emScale, 100);
                             if (shouldAbort && shouldAbort()) return { aborted: true };
@@ -372,6 +338,7 @@
                     let hQ = maxQ;
                     let bestAtScale = null;
                     while (lQ <= hQ) {
+                        await yieldToMain();
                         if (shouldAbort && shouldAbort()) return null;
                         const midQ = Math.floor((lQ + hQ) / 2);
                         const cand = await renderCandidate(scale, midQ);
@@ -403,6 +370,7 @@
                     let hiScale = 0.96;
 
                     for (let iter = 0; iter < 11; iter++) {
+                        await yieldToMain();
                         if (shouldAbort && shouldAbort()) return { aborted: true };
                         const midScale = parseFloat(((loScale + hiScale) / 2).toFixed(4));
                         const candAtScale = await findBestQualityAtScale(midScale, SAFE_STAGE_B_MIN_Q, 95);
@@ -438,6 +406,7 @@
                     if (!chosenCandidate || chosenCandidate.blob.size > targetBytes) {
                         const modScales = [0.65, 0.45, 0.30, 0.20, 0.12, 0.06];
                         for (const sc of modScales) {
+                            await yieldToMain();
                             if (shouldAbort && shouldAbort()) return { aborted: true };
                             const modCand = await findBestQualityAtScale(sc, 52, 71);
                             if (shouldAbort && shouldAbort()) return { aborted: true };
@@ -452,6 +421,7 @@
                     if (!chosenCandidate || chosenCandidate.blob.size > targetBytes) {
                         let emScale = 0.5;
                         while (emScale >= 0.002) {
+                            await yieldToMain();
                             if (shouldAbort && shouldAbort()) return { aborted: true };
                             const emCand = await findBestQualityAtScale(emScale, 1, 51);
                             if (shouldAbort && shouldAbort()) return { aborted: true };
@@ -523,6 +493,7 @@
                 revoke: () => URL.revokeObjectURL(finalObjectUrl)
             };
         } finally {
+            clearCachedScaledCanvas();
             if (tempObjectUrl) {
                 URL.revokeObjectURL(tempObjectUrl);
             }
