@@ -376,13 +376,14 @@ function scheduleLiveTransform(delay = 60, opts) {
         liveTransformFrame = requestAnimationFrame(() => {
             liveTransformFrame = null;
             if (token !== studioSessionToken || mode !== currentMode) return;
-            processImageTransform({ isLive });
-            if (isLive) {
-                fullResTransformTimer = setTimeout(() => {
-                    if (token !== studioSessionToken || mode !== currentMode || activeHandle) return;
-                    processImageTransform({ isLive: false });
-                }, 180);
-            }
+            Promise.resolve(processImageTransform({ isLive, token })).then(() => {
+                if (isLive && token === studioSessionToken && mode === currentMode && !activeHandle) {
+                    fullResTransformTimer = setTimeout(() => {
+                        if (token !== studioSessionToken || mode !== currentMode || activeHandle) return;
+                        processImageTransform({ isLive: false, token: studioSessionToken });
+                    }, 180);
+                }
+            }).catch(() => {});
         });
     }, delay);
 }
@@ -497,15 +498,52 @@ window.DocIDStudioDB = {
 };
 }
 
+function getStudioTabId() {
+    if (window.MonuTabSession && typeof window.MonuTabSession.getTabId === 'function') {
+        return window.MonuTabSession.getTabId();
+    }
+    try {
+        let id = window.sessionStorage.getItem('svt_tab_session_id');
+        if (!id) {
+            id = 'tab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+            window.sessionStorage.setItem('svt_tab_session_id', id);
+        }
+        return id;
+    } catch (_) {
+        if (!window._svtFallbackTabId) {
+            window._svtFallbackTabId = 'tab_mem_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+        }
+        return window._svtFallbackTabId;
+    }
+}
+
+function matchesStudioTab(saved) {
+    if (!saved || typeof saved !== 'object' || !saved.tabId) return false;
+    return saved.tabId === getStudioTabId();
+}
+
+function canvasToBlobAsync(canvasEl, mime = 'image/jpeg', quality = 0.88) {
+    return new Promise((resolve) => {
+        if (!canvasEl || typeof canvasEl.toBlob !== 'function') return resolve(null);
+        try {
+            canvasEl.toBlob((blob) => resolve(blob || null), mime, quality);
+        } catch (_) {
+            resolve(null);
+        }
+    });
+}
+
 function serializeImageItem(imgObj) {
     if (!imgObj) return null;
+    const blob = (imgObj.blob instanceof Blob) ? imgObj.blob : null;
     let dataUrl = '';
-    if (imgObj.element && imgObj.element.src) {
+    if (!blob && imgObj.element && imgObj.element.src && !imgObj.element.src.startsWith('blob:')) {
         dataUrl = imgObj.element.src;
     }
     return {
         id: imgObj.id || (Date.now() + Math.random()),
         name: imgObj.name || 'document_page',
+        blob: blob,
         dataUrl: dataUrl,
         thumbUrl: imgObj.thumbUrl || '',
         rotation: imgObj.rotation || 0,
@@ -521,36 +559,63 @@ function serializeImageItem(imgObj) {
 
 function deserializeImageItem(item) {
     return new Promise((resolve) => {
-        if (!item || !item.dataUrl) return resolve(null);
+        if (!item) return resolve(null);
+        let objUrl = null;
+        let srcUrl = '';
+        if (item.blob instanceof Blob) {
+            objUrl = URL.createObjectURL(item.blob);
+            srcUrl = objUrl;
+        } else if (item.dataUrl) {
+            srcUrl = item.dataUrl;
+        }
+        if (!srcUrl) return resolve(null);
+
         let img = new Image();
+        img.decoding = 'async';
         img.onload = () => {
             resolve({
                 id: item.id || (Date.now() + Math.random()),
                 name: item.name || 'document_page',
                 element: img,
+                blob: item.blob instanceof Blob ? item.blob : null,
+                objectUrl: objUrl,
                 thumbUrl: item.thumbUrl || '',
                 rotation: item.rotation || 0,
                 corners: item.corners ? JSON.parse(JSON.stringify(item.corners)) : null,
                 processedCanvas: null,
                 contrast: item.contrast !== undefined ? item.contrast : 1.0,
                 brightness: item.brightness !== undefined ? item.brightness : 0,
-                saturation: item.saturation !== undefined ? item.saturation : 1.0,
+                saturation: item.saturation !== undefined ? imgObjDefault(item.saturation, 1.0) : 1.0,
                 sharpness: item.sharpness !== undefined ? item.sharpness : 0,
                 shadowRemoval: !!item.shadowRemoval,
                 filterMode: item.filterMode || 'GRAYSCALE'
             });
         };
         img.onerror = () => {
-            console.warn('Could not deserialize image from dataUrl:', item.name);
+            if (objUrl) { try { URL.revokeObjectURL(objUrl); } catch (_) {} }
+            console.warn('Could not deserialize image:', item.name);
             resolve(null);
         };
-        img.src = item.dataUrl;
+        img.src = srcUrl;
     });
 }
 
-function createCanvasFromDataUrl(dataUrl) {
-    if (!dataUrl) return Promise.resolve(null);
+function imgObjDefault(val, def) {
+    return val !== undefined ? val : def;
+}
+
+function createCanvasFromSavedSource(src) {
+    if (!src) return Promise.resolve(null);
     return new Promise((resolve) => {
+        let objUrl = null;
+        let loadUrl = '';
+        if (src instanceof Blob) {
+            objUrl = URL.createObjectURL(src);
+            loadUrl = objUrl;
+        } else if (typeof src === 'string') {
+            loadUrl = src;
+        }
+        if (!loadUrl) return resolve(null);
         let img = new Image();
         img.onload = () => {
             let c = document.createElement('canvas');
@@ -558,10 +623,14 @@ function createCanvasFromDataUrl(dataUrl) {
             c.height = img.naturalHeight || img.height;
             let ctx = c.getContext('2d');
             ctx.drawImage(img, 0, 0);
+            if (objUrl) { try { URL.revokeObjectURL(objUrl); } catch (_) {} }
             resolve(c);
         };
-        img.onerror = () => resolve(null);
-        img.src = dataUrl;
+        img.onerror = () => {
+            if (objUrl) { try { URL.revokeObjectURL(objUrl); } catch (_) {} }
+            resolve(null);
+        };
+        img.src = loadUrl;
     });
 }
 
@@ -578,12 +647,14 @@ async function saveStudioToDB(modeToSave) {
     const targetMode = modeToSave || currentMode;
     if (targetMode !== 'DOC' && targetMode !== 'ID') return;
     saveStudioState(targetMode);
+    const currentTabId = getStudioTabId();
     try {
         await window.DocIDStudioDB.init();
         const serializedImages = (imageArray || []).map(serializeImageItem).filter(Boolean);
         if (targetMode === 'DOC') {
             const docPayload = {
                 id: 'session',
+                tabId: currentTabId,
                 images: serializedImages,
                 activeIndex: activeIndex,
                 corners: corners,
@@ -602,20 +673,28 @@ async function saveStudioToDB(modeToSave) {
             };
             await window.DocIDStudioDB.put('documentData', docPayload);
         } else if (targetMode === 'ID') {
-            const getCachedCanvasUrl = (canvasEl, key, quality = 0.88) => {
+            const getCanvasBlob = async (canvasEl, key, quality = 0.88) => {
                 if (!canvasEl) return null;
-                if (canvasEl[key]) return canvasEl[key];
-                const url = canvasEl.toDataURL('image/jpeg', quality);
-                canvasEl[key] = url;
-                return url;
+                if (canvasEl[key] instanceof Blob) return canvasEl[key];
+                const blob = await canvasToBlobAsync(canvasEl, 'image/jpeg', quality);
+                if (blob) canvasEl[key] = blob;
+                return blob;
             };
-            const serializedBuckets = (idStudioState.bucketPairs || []).map(b => ({
-                id: b.id,
-                leftData: b.left ? (b._leftDataUrl || (b._leftDataUrl = b.left.toDataURL('image/jpeg', 0.86))) : null,
-                rightData: b.right ? (b._rightDataUrl || (b._rightDataUrl = b.right.toDataURL('image/jpeg', 0.86))) : null
-            }));
+            const serializedBuckets = [];
+            for (const b of (idStudioState.bucketPairs || [])) {
+                const leftBlob = b.left ? (b._leftBlob || (b._leftBlob = await canvasToBlobAsync(b.left, 'image/jpeg', 0.86))) : null;
+                const rightBlob = b.right ? (b._rightBlob || (b._rightBlob = await canvasToBlobAsync(b.right, 'image/jpeg', 0.86))) : null;
+                serializedBuckets.push({
+                    id: b.id,
+                    leftBlob: leftBlob || null,
+                    rightBlob: rightBlob || null
+                });
+            }
+            const idLeftBlob = await getCanvasBlob(idStudioState.idLeftCanvas, '_cachedSlotBlob', 0.88);
+            const idRightBlob = await getCanvasBlob(idStudioState.idRightCanvas, '_cachedSlotBlob', 0.88);
             const idPayload = {
                 id: 'session',
+                tabId: currentTabId,
                 images: serializedImages,
                 activeIndex: activeIndex,
                 corners: corners,
@@ -626,8 +705,8 @@ async function saveStudioToDB(modeToSave) {
                 saturation: idStudioState.saturation,
                 sharpness: idStudioState.sharpness,
                 rotation: idStudioState.rotation,
-                idLeftDataUrl: getCachedCanvasUrl(idStudioState.idLeftCanvas, '_cachedSlotDataUrl', 0.88),
-                idRightDataUrl: getCachedCanvasUrl(idStudioState.idRightCanvas, '_cachedSlotDataUrl', 0.88),
+                idLeftBlob: idLeftBlob || null,
+                idRightBlob: idRightBlob || null,
                 activeSlot: idStudioState.activeSlot,
                 idSlotGeometry: idStudioState.idSlotGeometry,
                 bucketPairs: serializedBuckets,
@@ -660,8 +739,10 @@ async function loadStudioFromDB() {
         try {
             await window.DocIDStudioDB.init();
 
-            const docData = await window.DocIDStudioDB.get('documentData', 'session');
-            const idData = await window.DocIDStudioDB.get('idCardData', 'session');
+            const rawDocData = await window.DocIDStudioDB.get('documentData', 'session');
+            const rawIdData = await window.DocIDStudioDB.get('idCardData', 'session');
+            const docData = matchesStudioTab(rawDocData) ? rawDocData : null;
+            const idData = matchesStudioTab(rawIdData) ? rawIdData : null;
 
             if (docData) {
                 if (docData.contrast !== undefined) docStudioState.contrast = docData.contrast;
@@ -737,20 +818,34 @@ async function loadStudioFromDB() {
                 if (idData.panSrc) idStudioState.panSrc = idData.panSrc;
                 if (idData.zoomDst !== undefined) idStudioState.zoomDst = idData.zoomDst;
                 if (idData.panDst) idStudioState.panDst = idData.panDst;
-                if (idData.idLeftDataUrl) {
-                    idStudioState.idLeftCanvas = await createCanvasFromDataUrl(idData.idLeftDataUrl);
+                const leftSrc = idData.idLeftBlob || idData.idLeftDataUrl;
+                if (leftSrc) {
+                    idStudioState.idLeftCanvas = await createCanvasFromSavedSource(leftSrc);
+                    if (idStudioState.idLeftCanvas && idData.idLeftBlob) {
+                        idStudioState.idLeftCanvas._cachedSlotBlob = idData.idLeftBlob;
+                    }
                     idLeftCanvas = idStudioState.idLeftCanvas;
                 }
-                if (idData.idRightDataUrl) {
-                    idStudioState.idRightCanvas = await createCanvasFromDataUrl(idData.idRightDataUrl);
+                const rightSrc = idData.idRightBlob || idData.idRightDataUrl;
+                if (rightSrc) {
+                    idStudioState.idRightCanvas = await createCanvasFromSavedSource(rightSrc);
+                    if (idStudioState.idRightCanvas && idData.idRightBlob) {
+                        idStudioState.idRightCanvas._cachedSlotBlob = idData.idRightBlob;
+                    }
                     idRightCanvas = idStudioState.idRightCanvas;
                 }
                 if (Array.isArray(idData.bucketPairs) && idData.bucketPairs.length > 0) {
                     const restoredBuckets = [];
                     for (const b of idData.bucketPairs) {
-                        const lCanvas = await createCanvasFromDataUrl(b.leftData);
-                        const rCanvas = await createCanvasFromDataUrl(b.rightData);
-                        restoredBuckets.push({ id: b.id, left: lCanvas, right: rCanvas });
+                        const lCanvas = await createCanvasFromSavedSource(b.leftBlob || b.leftData);
+                        const rCanvas = await createCanvasFromSavedSource(b.rightBlob || b.rightData);
+                        restoredBuckets.push({
+                            id: b.id,
+                            left: lCanvas,
+                            right: rCanvas,
+                            _leftBlob: b.leftBlob || null,
+                            _rightBlob: b.rightBlob || null
+                        });
                     }
                     idStudioState.bucketPairs = restoredBuckets;
                     bucketPairs = idStudioState.bucketPairs;
@@ -1385,20 +1480,62 @@ window.switchDocStudioTool = function(subTool, triggerBtn, skipRouteSync = false
     }
 };
 
+function syncHiddenCanvasForImage(imgObj) {
+    const hiddenCanvas = document.getElementById('canvas-hidden');
+    if (!hiddenCanvas || !imgObj || !imgObj.element) return hiddenCanvas;
+    const rotAngle = Number(imgObj.rotation) || 0;
+    if (hiddenCanvas._syncedId === imgObj.id && hiddenCanvas._syncedRot === rotAngle && hiddenCanvas.width > 0) {
+        return hiddenCanvas;
+    }
+    let rotatedCanvas = null;
+    let srcDrawable = imgObj.element;
+    let origW = imgObj.element.naturalWidth || imgObj.element.width || 1;
+    let origH = imgObj.element.naturalHeight || imgObj.element.height || 1;
+    if (rotAngle !== 0) {
+        rotatedCanvas = renderRotatedOriginalToCanvas(imgObj);
+        srcDrawable = rotatedCanvas;
+        origW = rotatedCanvas.width;
+        origH = rotatedCanvas.height;
+    }
+    const cvScale = Math.min(1, MAX_CV_INPUT_DIM / Math.max(1, origW, origH));
+    hiddenCanvas.width = Math.max(1, Math.round(origW * cvScale));
+    hiddenCanvas.height = Math.max(1, Math.round(origH * cvScale));
+    const hCtx = hiddenCanvas.getContext('2d');
+    hCtx.fillStyle = '#ffffff';
+    hCtx.fillRect(0, 0, hiddenCanvas.width, hiddenCanvas.height);
+    hCtx.imageSmoothingEnabled = true;
+    hCtx.imageSmoothingQuality = 'medium';
+    hCtx.drawImage(srcDrawable, 0, 0, hiddenCanvas.width, hiddenCanvas.height);
+    hiddenCanvas._syncedId = imgObj.id;
+    hiddenCanvas._syncedRot = rotAngle;
+    if (rotatedCanvas) {
+        rotatedCanvas.width = 1;
+        rotatedCanvas.height = 1;
+    }
+    return hiddenCanvas;
+}
+
 function getOrGenerateCroppedCanvas() {
-    if (tempCurrentCroppedCanvas) return tempCurrentCroppedCanvas;
+    if (tempCurrentCroppedCanvas && !tempCurrentCroppedCanvas._isPlaceholder) {
+        return tempCurrentCroppedCanvas;
+    }
+    if (activeIndex !== -1 && imageArray[activeIndex] && imageArray[activeIndex].processedCanvas) {
+        tempCurrentCroppedCanvas = imageArray[activeIndex].processedCanvas;
+        return tempCurrentCroppedCanvas;
+    }
 
     if (activeIndex === -1 && imageArray.length > 0) {
         setActiveImage(0);
     }
 
     if (activeIndex !== -1 && imageArray[activeIndex]) {
+        syncHiddenCanvasForImage(imageArray[activeIndex]);
         try {
-            processImageTransform();
+            processImageTransformSync({ isLive: false });
         } catch (e) {
-            console.warn("processImageTransform catch in getOrGenerateCroppedCanvas:", e);
+            console.warn("processImageTransformSync catch in getOrGenerateCroppedCanvas:", e);
         }
-        if (tempCurrentCroppedCanvas) return tempCurrentCroppedCanvas;
+        if (tempCurrentCroppedCanvas && !tempCurrentCroppedCanvas._isPlaceholder) return tempCurrentCroppedCanvas;
 
         let imgObj = imageArray[activeIndex];
         if (imgObj && imgObj.element) {
@@ -1459,7 +1596,7 @@ function assignCroppedToSide(side) {
 
 const MAX_STUDIO_INPUT_DIM = 1280;
 const MAX_CV_INPUT_DIM = 1050;
-const MAX_LIVE_PREVIEW_DIM = 580;
+const MAX_LIVE_PREVIEW_DIM = 440;
 
 function makeStudioThumbDataUrl(sourceEl, maxDim = 150) {
     try {
@@ -1485,7 +1622,160 @@ function makeStudioThumbDataUrl(sourceEl, maxDim = 150) {
     }
 }
 
+let _studioNormWorker = null;
+let _studioNormWorkerFailed = false;
+let _studioNormWorkerSeq = 0;
+
+function getStudioNormalizeWorker() {
+    if (_studioNormWorkerFailed) return null;
+    if (_studioNormWorker) return _studioNormWorker;
+    if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function') {
+        _studioNormWorkerFailed = true;
+        return null;
+    }
+    try {
+        const workerCode = `
+            self.onmessage = async function(ev) {
+                const { id, file, maxDim, thumbMax, quality, outputMime, skipFill, skipIfWithinLimit, skipThumb } = ev.data || {};
+                let bm = null;
+                let resized = null;
+                try {
+                    try {
+                        bm = await createImageBitmap(file, { imageOrientation: 'from-image' });
+                    } catch (_) {
+                        bm = await createImageBitmap(file);
+                    }
+                    const rawW = bm.width || 1;
+                    const rawH = bm.height || 1;
+                    const maxSide = Math.max(rawW, rawH);
+                    if (skipIfWithinLimit && maxSide <= maxDim) {
+                        self.postMessage({ id, ok: true, skipped: true, width: rawW, height: rawH });
+                        return;
+                    }
+                    let targetW = rawW;
+                    let targetH = rawH;
+                    let drawSrc = bm;
+                    if (maxSide > maxDim) {
+                        const s = maxDim / maxSide;
+                        targetW = Math.max(1, Math.round(rawW * s));
+                        targetH = Math.max(1, Math.round(rawH * s));
+                        try {
+                            resized = await createImageBitmap(file, {
+                                imageOrientation: 'from-image',
+                                resizeWidth: targetW,
+                                resizeHeight: targetH,
+                                resizeQuality: 'high'
+                            });
+                            drawSrc = resized;
+                        } catch (_) {}
+                    }
+                    const oc = new OffscreenCanvas(targetW, targetH);
+                    const ctx = oc.getContext('2d');
+                    if (!skipFill) {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, targetW, targetH);
+                    }
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'medium';
+                    ctx.drawImage(drawSrc, 0, 0, targetW, targetH);
+                    const mime = outputMime || 'image/jpeg';
+                    const convertOpts = mime === 'image/png' ? { type: mime } : { type: mime, quality: quality || 0.86 };
+                    const normBlob = await oc.convertToBlob(convertOpts);
+
+                    let thumbUrl = '';
+                    if (!skipThumb) {
+                        try {
+                            const ts = Math.min(1, (thumbMax || 150) / Math.max(targetW, targetH));
+                            const tw = Math.max(1, Math.round(targetW * ts));
+                            const th = Math.max(1, Math.round(targetH * ts));
+                            const tc = new OffscreenCanvas(tw, th);
+                            const tctx = tc.getContext('2d');
+                            tctx.fillStyle = '#ffffff';
+                            tctx.fillRect(0, 0, tw, th);
+                            tctx.drawImage(oc, 0, 0, tw, th);
+                            const tBlob = await tc.convertToBlob({ type: 'image/jpeg', quality: 0.72 });
+                            if (typeof FileReaderSync === 'function') {
+                                thumbUrl = new FileReaderSync().readAsDataURL(tBlob);
+                            }
+                        } catch (_) {}
+                    }
+
+                    self.postMessage({ id, ok: true, normBlob, thumbUrl, width: targetW, height: targetH });
+                } catch (err) {
+                    self.postMessage({ id, ok: false, error: err ? String(err.message || err) : 'worker error' });
+                } finally {
+                    try { if (resized && typeof resized.close === 'function') resized.close(); } catch (_) {}
+                    try { if (bm && typeof bm.close === 'function') bm.close(); } catch (_) {}
+                }
+            };
+        `;
+        const blobUrl = URL.createObjectURL(new Blob([workerCode], { type: 'application/javascript' }));
+        _studioNormWorker = new Worker(blobUrl);
+        try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+        _studioNormWorker.onerror = () => {
+            _studioNormWorkerFailed = true;
+            _studioNormWorker = null;
+        };
+        return _studioNormWorker;
+    } catch (_) {
+        _studioNormWorkerFailed = true;
+        return null;
+    }
+}
+
+function normalizeImageViaWorker(file, maxDim, thumbMax = 150, quality = 0.86, extraOpts = null) {
+    const worker = getStudioNormalizeWorker();
+    if (!worker) return Promise.resolve(null);
+    return new Promise((resolve) => {
+        const reqId = ++_studioNormWorkerSeq;
+        const timer = setTimeout(() => {
+            worker.removeEventListener('message', onMsg);
+            resolve(null);
+        }, 20000);
+        const onMsg = (ev) => {
+            const d = ev.data;
+            if (!d || d.id !== reqId) return;
+            clearTimeout(timer);
+            worker.removeEventListener('message', onMsg);
+            if (!d.ok) return resolve(null);
+            if (d.skipped) return resolve({ skipped: true, width: d.width, height: d.height });
+            resolve(d.normBlob ? { normBlob: d.normBlob, thumbUrl: d.thumbUrl || '', width: d.width, height: d.height } : null);
+        };
+        worker.addEventListener('message', onMsg);
+        try {
+            worker.postMessage(Object.assign({ id: reqId, file, maxDim, thumbMax, quality }, extraOpts || {}));
+        } catch (_) {
+            clearTimeout(timer);
+            worker.removeEventListener('message', onMsg);
+            resolve(null);
+        }
+    });
+}
+window._svtNormalizeImageWorker = normalizeImageViaWorker;
+
 async function normalizeStudioImageFile(file) {
+    const workerRes = await normalizeImageViaWorker(file, MAX_STUDIO_INPUT_DIM, 150, 0.86);
+    if (workerRes && workerRes.normBlob) {
+        const objUrl = URL.createObjectURL(workerRes.normBlob);
+        try {
+            const cleanImg = await new Promise((resolve, reject) => {
+                const im = new Image();
+                im.decoding = 'async';
+                im.onload = () => resolve(im);
+                im.onerror = () => reject(new Error('Failed to load worker normalized image'));
+                im.src = objUrl;
+            });
+            return {
+                element: cleanImg,
+                blob: workerRes.normBlob,
+                objectUrl: objUrl,
+                thumbUrl: workerRes.thumbUrl || makeStudioThumbDataUrl(cleanImg, 150)
+            };
+        } catch (_) {
+            try { URL.revokeObjectURL(objUrl); } catch (_) {}
+        }
+    }
+
     let bitmap = null;
     let objUrl = null;
     try {
@@ -1495,12 +1785,19 @@ async function normalizeStudioImageFile(file) {
 
         if (typeof createImageBitmap === 'function') {
             try {
-                bitmap = await createImageBitmap(file);
+                bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
                 rawW = bitmap.width || 1;
                 rawH = bitmap.height || 1;
                 srcDrawable = bitmap;
             } catch (_) {
-                bitmap = null;
+                try {
+                    bitmap = await createImageBitmap(file);
+                    rawW = bitmap.width || 1;
+                    rawH = bitmap.height || 1;
+                    srcDrawable = bitmap;
+                } catch (_) {
+                    bitmap = null;
+                }
             }
         }
 
@@ -1508,6 +1805,7 @@ async function normalizeStudioImageFile(file) {
             objUrl = URL.createObjectURL(file);
             const decodedImg = await new Promise((resolve, reject) => {
                 const im = new Image();
+                im.decoding = 'async';
                 im.onload = () => resolve(im);
                 im.onerror = () => reject(new Error('Failed to decode uploaded image'));
                 im.src = objUrl;
@@ -1524,27 +1822,25 @@ async function normalizeStudioImageFile(file) {
             const finalScale = MAX_STUDIO_INPUT_DIM / maxSide;
             targetW = Math.max(1, Math.round(rawW * finalScale));
             targetH = Math.max(1, Math.round(rawH * finalScale));
-        }
 
-        let curCanvas = null;
-        let curW = rawW;
-        let curH = rawH;
-        while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
-            const nextW = Math.max(targetW, Math.round(curW * 0.5));
-            const nextH = Math.max(targetH, Math.round(curH * 0.5));
-            const stepC = document.createElement('canvas');
-            stepC.width = nextW;
-            stepC.height = nextH;
-            const sctx = stepC.getContext('2d');
-            sctx.imageSmoothingEnabled = true;
-            sctx.imageSmoothingQuality = 'high';
-            sctx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, nextW, nextH);
-            if (curCanvas) { curCanvas.width = 1; curCanvas.height = 1; }
-            curCanvas = stepC;
-            srcDrawable = stepC;
-            curW = nextW;
-            curH = nextH;
-            await new Promise(r => setTimeout(r, 0));
+            // Off-thread browser-native downscaling avoids main-thread multi-step canvas stalls
+            if (typeof createImageBitmap === 'function') {
+                try {
+                    const resizedBm = await createImageBitmap(file, {
+                        imageOrientation: 'from-image',
+                        resizeWidth: targetW,
+                        resizeHeight: targetH,
+                        resizeQuality: 'high'
+                    });
+                    if (bitmap && typeof bitmap.close === 'function') {
+                        try { bitmap.close(); } catch (_) {}
+                    }
+                    bitmap = resizedBm;
+                    srcDrawable = resizedBm;
+                } catch (_) {
+                    // Fallback cleanly to single-pass draw below using existing bitmap/image
+                }
+            }
         }
 
         const outCanvas = document.createElement('canvas');
@@ -1554,9 +1850,8 @@ async function normalizeStudioImageFile(file) {
         octx.fillStyle = '#ffffff';
         octx.fillRect(0, 0, targetW, targetH);
         octx.imageSmoothingEnabled = true;
-        octx.imageSmoothingQuality = 'high';
-        octx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, targetW, targetH);
-        if (curCanvas) { curCanvas.width = 1; curCanvas.height = 1; }
+        octx.imageSmoothingQuality = 'medium';
+        octx.drawImage(srcDrawable, 0, 0, targetW, targetH);
         if (bitmap && typeof bitmap.close === 'function') {
             try { bitmap.close(); } catch (_) {}
             bitmap = null;
@@ -1564,18 +1859,27 @@ async function normalizeStudioImageFile(file) {
 
         await new Promise(r => setTimeout(r, 0));
         const thumbUrl = makeStudioThumbDataUrl(outCanvas, 150);
-        const normalizedUrl = outCanvas.toDataURL('image/jpeg', 0.86);
+        const normBlob = await canvasToBlobAsync(outCanvas, 'image/jpeg', 0.86);
+        let finalObjectUrl = null;
+        let finalSrc = '';
+        if (normBlob) {
+            finalObjectUrl = URL.createObjectURL(normBlob);
+            finalSrc = finalObjectUrl;
+        } else {
+            finalSrc = outCanvas.toDataURL('image/jpeg', 0.86);
+        }
         outCanvas.width = 1;
         outCanvas.height = 1;
 
         const cleanImg = await new Promise((resolve, reject) => {
             const im = new Image();
+            im.decoding = 'async';
             im.onload = () => resolve(im);
             im.onerror = () => reject(new Error('Failed to load normalized image'));
-            im.src = normalizedUrl;
+            im.src = finalSrc;
         });
 
-        return { element: cleanImg, thumbUrl };
+        return { element: cleanImg, blob: normBlob || null, objectUrl: finalObjectUrl, thumbUrl };
     } finally {
         if (bitmap && typeof bitmap.close === 'function') {
             try { bitmap.close(); } catch (_) {}
@@ -1597,8 +1901,13 @@ async function handleStudioUploadedFiles(fileList) {
     _studioUploadBusy = true;
     dbLoaded = true;
     const prevLength = imageArray.length;
+    let firstPreviewShown = false;
     try {
-        for (let file of files) {
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            if (files.length > 1) {
+                showStudioNotice(`Preparing image ${i + 1} of ${files.length}…`, 'info');
+            }
             try {
                 const fname = String(file.name || '');
                 if (file.type === "application/pdf" || /\.pdf$/i.test(fname)) {
@@ -1614,6 +1923,8 @@ async function handleStudioUploadedFiles(fileList) {
                             id: Date.now() + Math.random(),
                             name: fname || `document_${imageArray.length + 1}.jpg`,
                             element: normalized.element,
+                            blob: normalized.blob || null,
+                            objectUrl: normalized.objectUrl || null,
                             thumbUrl: normalized.thumbUrl,
                             rotation: 0,
                             corners: null,
@@ -1633,17 +1944,25 @@ async function handleStudioUploadedFiles(fileList) {
                 console.warn('File upload error:', err);
                 showStudioNotice(`Could not load "${file.name || 'file'}". Please try another image or PDF.`, 'err');
             }
-            await new Promise(r => setTimeout(r, 10));
+            rebuildGalleryStrip();
+            if (!firstPreviewShown && prevLength === 0 && imageArray.length > 0) {
+                firstPreviewShown = true;
+                setActiveImage(0);
+                updateButtonStates();
+            }
+            await new Promise(r => setTimeout(r, 14));
         }
 
         rebuildGalleryStrip();
         if (imageArray.length > prevLength) {
-            const targetIdx = prevLength === 0 ? 0 : prevLength;
-            setActiveImage(targetIdx);
+            if (!firstPreviewShown) {
+                const targetIdx = prevLength === 0 ? 0 : prevLength;
+                setActiveImage(targetIdx);
+            }
             showStudioNotice(`Loaded ${imageArray.length - prevLength} file(s) ready for enhancement.`, 'ok');
         }
         updateButtonStates();
-        scheduleStudioDBSave(1100);
+        scheduleStudioDBSave(250);
     } finally {
         _studioUploadBusy = false;
     }
@@ -1747,14 +2066,20 @@ async function processPdfFile(file) {
                     pctx.fillRect(0, 0, canvas.width, canvas.height);
                     await page.render({ canvasContext: pctx, viewport: viewport }).promise;
                     let thumbUrl = makeStudioThumbDataUrl(canvas, 150);
+                    let pageBlob = await canvasToBlobAsync(canvas, 'image/jpeg', 0.90);
+                    let pageObjUrl = pageBlob ? URL.createObjectURL(pageBlob) : null;
+                    let pageSrc = pageObjUrl || canvas.toDataURL('image/jpeg', 0.90);
                     
                     let img = new Image();
+                    img.decoding = 'async';
                     await new Promise((imgResolve) => {
                         img.onload = () => { 
                             imageArray.push({ 
                                 id: Date.now() + Math.random(), 
                                 name: `${file.name}_p${pageNum}`, 
-                                element: img, 
+                                element: img,
+                                blob: pageBlob || null,
+                                objectUrl: pageObjUrl,
                                 thumbUrl,
                                 rotation: 0, 
                                 corners: null, 
@@ -1768,8 +2093,11 @@ async function processPdfFile(file) {
                             }); 
                             imgResolve(); 
                         };
-                        img.onerror = () => imgResolve();
-                        img.src = canvas.toDataURL('image/jpeg', 0.90);
+                        img.onerror = () => {
+                            if (pageObjUrl) { try { URL.revokeObjectURL(pageObjUrl); } catch (_) {} }
+                            imgResolve();
+                        };
+                        img.src = pageSrc;
                     });
                     canvas.width = 1;
                     canvas.height = 1;
@@ -1849,6 +2177,11 @@ function deleteImage(idx) {
             removed.processedCanvas.height = 1;
             removed.processedCanvas = null;
         }
+        if (removed.objectUrl) {
+            try { URL.revokeObjectURL(removed.objectUrl); } catch (_) {}
+            removed.objectUrl = null;
+        }
+        removed.blob = null;
         removed.element = null;
     }
 
@@ -2000,7 +2333,6 @@ function setActiveImage(idx) {
     }
     activeIndex = idx;
     let imgObj = imageArray[activeIndex];
-    rebuildGalleryStrip();
 
     const rotAngle = Number(imgObj.rotation) || 0;
     let rotatedCanvas = null;
@@ -2013,19 +2345,6 @@ function setActiveImage(idx) {
         srcDrawable = rotatedCanvas;
         origW = rotatedCanvas.width;
         origH = rotatedCanvas.height;
-    }
-
-    let hiddenCanvas = document.getElementById('canvas-hidden');
-    if (hiddenCanvas) {
-        const cvScale = Math.min(1, MAX_CV_INPUT_DIM / Math.max(1, origW, origH));
-        hiddenCanvas.width = Math.max(1, Math.round(origW * cvScale));
-        hiddenCanvas.height = Math.max(1, Math.round(origH * cvScale));
-        const hCtx = hiddenCanvas.getContext('2d');
-        hCtx.fillStyle = '#ffffff';
-        hCtx.fillRect(0, 0, hiddenCanvas.width, hiddenCanvas.height);
-        hCtx.imageSmoothingEnabled = true;
-        hCtx.imageSmoothingQuality = 'high';
-        hCtx.drawImage(srcDrawable, 0, 0, hiddenCanvas.width, hiddenCanvas.height);
     }
 
     let canvasSrc = document.getElementById('canvas-src');
@@ -2054,7 +2373,7 @@ function setActiveImage(idx) {
         canvasSrc.style.height = displayH + 'px';
         let ctx = canvasSrc.getContext('2d');
         ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
+        ctx.imageSmoothingQuality = 'low';
         ctx.drawImage(srcDrawable, 0, 0, previewW, previewH);
     }
 
@@ -2133,10 +2452,19 @@ function setActiveImage(idx) {
 
     updatePointerDOM();
 
-    // Render instant output preview immediately so DOC and ID studios never look blank after upload
-    let instantOutput = imgObj.processedCanvas || renderCanvasFallbackPreview(hiddenCanvas, displayW, displayH);
-    if (instantOutput) {
-        tempCurrentCroppedCanvas = instantOutput;
+    // Instant lightweight placeholder (<2ms) until cooperative hidden-canvas + transform complete
+    if (imgObj.processedCanvas) {
+        tempCurrentCroppedCanvas = imgObj.processedCanvas;
+    } else if (canvasSrc) {
+        const fastPreview = document.createElement('canvas');
+        fastPreview.width = Math.max(10, Math.min(previewW, MAX_LIVE_PREVIEW_DIM));
+        fastPreview.height = Math.max(10, Math.min(previewH, Math.round(fastPreview.width * (previewH / Math.max(1, previewW)))));
+        const fctx = fastPreview.getContext('2d');
+        fctx.imageSmoothingEnabled = true;
+        fctx.imageSmoothingQuality = 'low';
+        fctx.drawImage(canvasSrc, 0, 0, fastPreview.width, fastPreview.height);
+        fastPreview._isPlaceholder = true;
+        tempCurrentCroppedCanvas = fastPreview;
     }
 
     if (currentMode === 'ID') {
@@ -2160,16 +2488,23 @@ function setActiveImage(idx) {
             canvasDst.style.height = displayH + 'px';
             let dstCtx = canvasDst.getContext('2d');
             dstCtx.imageSmoothingEnabled = true;
-            dstCtx.imageSmoothingQuality = 'high';
-            if (instantOutput) {
-                dstCtx.drawImage(instantOutput, 0, 0, previewW, previewH);
+            dstCtx.imageSmoothingQuality = 'low';
+            if (tempCurrentCroppedCanvas) {
+                dstCtx.drawImage(tempCurrentCroppedCanvas, 0, 0, previewW, previewH);
             }
         }
         let docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
         if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
     }
 
-    scheduleLiveTransform(25, { isLive: false });
+    const activeToken = ++studioSessionToken;
+    const activeTargetObj = imgObj;
+    setTimeout(() => {
+        if (activeToken !== studioSessionToken || imageArray[activeIndex] !== activeTargetObj) return;
+        rebuildGalleryStrip();
+        syncHiddenCanvasForImage(activeTargetObj);
+        scheduleLiveTransform(16, { isLive: false });
+    }, 0);
 }
 
 function initPointersStandard(w, h) {
@@ -2275,6 +2610,9 @@ let dragStartMouse = { x: 0, y: 0 };
             return;
         }
         updatePointerDOM(); 
+        if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
+        if (tempCurrentCroppedCanvas) tempCurrentCroppedCanvas._isPlaceholder = true;
+        studioSessionToken++;
         scheduleLiveTransform(55, { isLive: true });
     };
     
@@ -2283,7 +2621,9 @@ let dragStartMouse = { x: 0, y: 0 };
             let el = document.getElementById('pt-' + activeHandle);
             if (el) el.classList.remove('active');
             activeHandle = null; 
-            if(activeIndex !== -1) scheduleLiveTransform(30, { isLive: false }); 
+            if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
+            studioSessionToken++;
+            if(activeIndex !== -1) scheduleLiveTransform(25, { isLive: false }); 
             scheduleStudioDBSave(1000);
         } 
     };
@@ -2317,6 +2657,9 @@ function updateSlidersLive(opts) {
         if (sh) curr.sharpness = parseFloat(sh.value);
     }
     if (!skipTransform) {
+        if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
+        if (tempCurrentCroppedCanvas) tempCurrentCroppedCanvas._isPlaceholder = true;
+        studioSessionToken++;
         if (activeIndex !== -1) scheduleLiveTransform(65, { isLive: true });
         scheduleStudioDBSave(1000);
     }
@@ -2337,7 +2680,10 @@ function setFilterMode(mode, opts) {
         imageArray[activeIndex].filterMode = mode;
     }
     if (!skipTransform) {
-        if (activeIndex !== -1) scheduleLiveTransform(40, { isLive: false }); 
+        if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
+        if (tempCurrentCroppedCanvas) tempCurrentCroppedCanvas._isPlaceholder = true;
+        studioSessionToken++;
+        if (activeIndex !== -1) scheduleLiveTransform(35, { isLive: false }); 
         scheduleStudioDBSave(1000);
     }
 }
@@ -2351,14 +2697,21 @@ function toggleShadowRemoval() {
     }
     if (activeIndex !== -1 && imageArray[activeIndex]) {
         imageArray[activeIndex].shadowRemoval = shadowRemovalActive;
+        imageArray[activeIndex].processedCanvas = null;
     }
-    if(activeIndex !== -1) scheduleLiveTransform(40, { isLive: false });
+    if (tempCurrentCroppedCanvas) tempCurrentCroppedCanvas._isPlaceholder = true;
+    studioSessionToken++;
+    if(activeIndex !== -1) scheduleLiveTransform(35, { isLive: false });
     scheduleStudioDBSave(1000);
 }
 
 function commitTransformedCanvasToUI(outCanvas) {
     if (!outCanvas || outCanvas.width < 2 || outCanvas.height < 2) return;
+    outCanvas._isPlaceholder = false;
     tempCurrentCroppedCanvas = outCanvas;
+    if (activeIndex !== -1 && imageArray[activeIndex]) {
+        imageArray[activeIndex].processedCanvas = outCanvas;
+    }
     let canvasDst = document.getElementById('canvas-dst');
 
     if (currentMode === 'DOC') {
@@ -2376,12 +2729,11 @@ function commitTransformedCanvasToUI(outCanvas) {
             canvasDst.style.height = dstDisplayH + 'px';
             let dstCtx = canvasDst.getContext('2d');
             dstCtx.imageSmoothingEnabled = true;
-            dstCtx.imageSmoothingQuality = 'high';
+            dstCtx.imageSmoothingQuality = 'medium';
             dstCtx.drawImage(outCanvas, 0, 0);
         }
         let docDstEmptyMsg = document.getElementById('doc-dst-empty-msg');
         if (docDstEmptyMsg) docDstEmptyMsg.style.display = 'none';
-        if (imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = outCanvas;
     } else {
         let s2 = document.getElementById('screen2-title');
         if (s2) s2.innerText = "ID Slots Preview";
@@ -2469,7 +2821,11 @@ function computeQuadToUnitHomography(tl, tr, br, bl) {
     };
 }
 
-function warpQuadCanvasPureJS(srcCanvas, srcPts, dstW, dstH) {
+function yieldStudioFrame() {
+    return new Promise(r => setTimeout(r, 0));
+}
+
+function warpQuadCanvasPureJS(srcCanvas, srcPts, dstW, dstH, isLive = false) {
     const outCanvas = document.createElement('canvas');
     outCanvas.width = dstW;
     outCanvas.height = dstH;
@@ -2477,7 +2833,7 @@ function warpQuadCanvasPureJS(srcCanvas, srcPts, dstW, dstH) {
     outCtx.fillStyle = '#ffffff';
     outCtx.fillRect(0, 0, dstW, dstH);
 
-    // Fast GPU path when corners form an axis-aligned rectangle (covers unskewed & rectangular crops)
+    // Fast GPU path when corners form an axis-aligned rectangle
     const isAxisAligned =
         Math.abs(srcPts.tl.x - srcPts.bl.x) < 1.5 &&
         Math.abs(srcPts.tr.x - srcPts.br.x) < 1.5 &&
@@ -2492,7 +2848,113 @@ function warpQuadCanvasPureJS(srcCanvas, srcPts, dstW, dstH) {
         const cropW = Math.max(1, maxX - minX);
         const cropH = Math.max(1, maxY - minY);
         outCtx.imageSmoothingEnabled = true;
-        outCtx.imageSmoothingQuality = 'high';
+        outCtx.imageSmoothingQuality = isLive ? 'low' : 'medium';
+        outCtx.drawImage(srcCanvas, minX, minY, cropW, cropH, 0, 0, dstW, dstH);
+        return outCanvas;
+    }
+
+    const H = computeQuadToUnitHomography(srcPts.tl, srcPts.tr, srcPts.br, srcPts.bl);
+    if (!H) {
+        outCtx.drawImage(srcCanvas, 0, 0, dstW, dstH);
+        return outCanvas;
+    }
+
+    const srcW = srcCanvas.width;
+    const srcH = srcCanvas.height;
+    const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    const srcData = srcCtx.getImageData(0, 0, srcW, srcH).data;
+    const dstImgData = outCtx.createImageData(dstW, dstH);
+    const dstData = dstImgData.data;
+    const { a, b, c, d, e, f, g, h } = H;
+    const maxSrcX = srcW - 1;
+    const maxSrcY = srcH - 1;
+    const invDstW = 1 / dstW;
+    const invDstH = 1 / dstH;
+
+    for (let y = 0; y < dstH; y++) {
+        const v = (y + 0.5) * invDstH;
+        const bu = b * v + c;
+        const ev = e * v + f;
+        const hv = h * v + 1;
+        let rowOffset = y * dstW * 4;
+
+        for (let x = 0; x < dstW; x++) {
+            const u = (x + 0.5) * invDstW;
+            const w = g * u + hv;
+            const sx = (a * u + bu) / w - 0.5;
+            const sy = (d * u + ev) / w - 0.5;
+
+            if (sx >= 0 && sx <= maxSrcX && sy >= 0 && sy <= maxSrcY) {
+                if (isLive) {
+                    const ix = (sx + 0.5) | 0;
+                    const iy = (sy + 0.5) | 0;
+                    const si = ((iy > maxSrcY ? maxSrcY : iy) * srcW + (ix > maxSrcX ? maxSrcX : ix)) << 2;
+                    dstData[rowOffset] = srcData[si];
+                    dstData[rowOffset + 1] = srcData[si + 1];
+                    dstData[rowOffset + 2] = srcData[si + 2];
+                    dstData[rowOffset + 3] = 255;
+                } else {
+                    const x0 = sx | 0;
+                    const y0 = sy | 0;
+                    const x1 = x0 < maxSrcX ? x0 + 1 : maxSrcX;
+                    const y1 = y0 < maxSrcY ? y0 + 1 : maxSrcY;
+                    const fx = sx - x0;
+                    const fy = sy - y0;
+                    const ifx = 1 - fx;
+                    const ify = 1 - fy;
+
+                    const w00 = ifx * ify;
+                    const w10 = fx * ify;
+                    const w01 = ifx * fy;
+                    const w11 = fx * fy;
+
+                    const i00 = (y0 * srcW + x0) << 2;
+                    const i10 = (y0 * srcW + x1) << 2;
+                    const i01 = (y1 * srcW + x0) << 2;
+                    const i11 = (y1 * srcW + x1) << 2;
+
+                    dstData[rowOffset] = (srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11) | 0;
+                    dstData[rowOffset + 1] = (srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11) | 0;
+                    dstData[rowOffset + 2] = (srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11) | 0;
+                    dstData[rowOffset + 3] = 255;
+                }
+            } else {
+                dstData[rowOffset] = 255;
+                dstData[rowOffset + 1] = 255;
+                dstData[rowOffset + 2] = 255;
+                dstData[rowOffset + 3] = 255;
+            }
+            rowOffset += 4;
+        }
+    }
+
+    outCtx.putImageData(dstImgData, 0, 0);
+    return outCanvas;
+}
+
+async function warpQuadCanvasChunked(srcCanvas, srcPts, dstW, dstH, token, isLive = false) {
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = dstW;
+    outCanvas.height = dstH;
+    const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+    outCtx.fillStyle = '#ffffff';
+    outCtx.fillRect(0, 0, dstW, dstH);
+
+    const isAxisAligned =
+        Math.abs(srcPts.tl.x - srcPts.bl.x) < 1.5 &&
+        Math.abs(srcPts.tr.x - srcPts.br.x) < 1.5 &&
+        Math.abs(srcPts.tl.y - srcPts.tr.y) < 1.5 &&
+        Math.abs(srcPts.bl.y - srcPts.br.y) < 1.5;
+
+    if (isAxisAligned) {
+        const minX = Math.max(0, Math.min(srcPts.tl.x, srcPts.tr.x, srcPts.br.x, srcPts.bl.x));
+        const minY = Math.max(0, Math.min(srcPts.tl.y, srcPts.tr.y, srcPts.br.y, srcPts.bl.y));
+        const maxX = Math.min(srcCanvas.width, Math.max(srcPts.tl.x, srcPts.tr.x, srcPts.br.x, srcPts.bl.x));
+        const maxY = Math.min(srcCanvas.height, Math.max(srcPts.tl.y, srcPts.tr.y, srcPts.br.y, srcPts.bl.y));
+        const cropW = Math.max(1, maxX - minX);
+        const cropH = Math.max(1, maxY - minY);
+        outCtx.imageSmoothingEnabled = true;
+        outCtx.imageSmoothingQuality = isLive ? 'low' : 'medium';
         outCtx.drawImage(srcCanvas, minX, minY, cropW, cropH, 0, 0, dstW, dstH);
         return outCanvas;
     }
@@ -2515,8 +2977,17 @@ function warpQuadCanvasPureJS(srcCanvas, srcPts, dstW, dstH) {
     const maxSrcY = srcH - 1;
     const invDstW = 1 / dstW;
     const invDstH = 1 / dstH;
+    let sliceStart = performance.now();
 
     for (let y = 0; y < dstH; y++) {
+        if ((y & 31) === 0 && performance.now() - sliceStart > 12) {
+            await yieldStudioFrame();
+            if (token !== studioSessionToken) {
+                outCanvas.width = 1; outCanvas.height = 1;
+                return null;
+            }
+            sliceStart = performance.now();
+        }
         const v = (y + 0.5) * invDstH;
         const bu = b * v + c;
         const ev = e * v + f;
@@ -2530,29 +3001,39 @@ function warpQuadCanvasPureJS(srcCanvas, srcPts, dstW, dstH) {
             const sy = (d * u + ev) / w - 0.5;
 
             if (sx >= 0 && sx <= maxSrcX && sy >= 0 && sy <= maxSrcY) {
-                const x0 = sx | 0;
-                const y0 = sy | 0;
-                const x1 = x0 < maxSrcX ? x0 + 1 : maxSrcX;
-                const y1 = y0 < maxSrcY ? y0 + 1 : maxSrcY;
-                const fx = sx - x0;
-                const fy = sy - y0;
-                const ifx = 1 - fx;
-                const ify = 1 - fy;
+                if (isLive) {
+                    const ix = (sx + 0.5) | 0;
+                    const iy = (sy + 0.5) | 0;
+                    const si = ((iy > maxSrcY ? maxSrcY : iy) * srcW + (ix > maxSrcX ? maxSrcX : ix)) << 2;
+                    dstData[rowOffset] = srcData[si];
+                    dstData[rowOffset + 1] = srcData[si + 1];
+                    dstData[rowOffset + 2] = srcData[si + 2];
+                    dstData[rowOffset + 3] = 255;
+                } else {
+                    const x0 = sx | 0;
+                    const y0 = sy | 0;
+                    const x1 = x0 < maxSrcX ? x0 + 1 : maxSrcX;
+                    const y1 = y0 < maxSrcY ? y0 + 1 : maxSrcY;
+                    const fx = sx - x0;
+                    const fy = sy - y0;
+                    const ifx = 1 - fx;
+                    const ify = 1 - fy;
 
-                const w00 = ifx * ify;
-                const w10 = fx * ify;
-                const w01 = ifx * fy;
-                const w11 = fx * fy;
+                    const w00 = ifx * ify;
+                    const w10 = fx * ify;
+                    const w01 = ifx * fy;
+                    const w11 = fx * fy;
 
-                const i00 = (y0 * srcW + x0) * 4;
-                const i10 = (y0 * srcW + x1) * 4;
-                const i01 = (y1 * srcW + x0) * 4;
-                const i11 = (y1 * srcW + x1) * 4;
+                    const i00 = (y0 * srcW + x0) << 2;
+                    const i10 = (y0 * srcW + x1) << 2;
+                    const i01 = (y1 * srcW + x0) << 2;
+                    const i11 = (y1 * srcW + x1) << 2;
 
-                dstData[rowOffset] = (srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11) | 0;
-                dstData[rowOffset + 1] = (srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11) | 0;
-                dstData[rowOffset + 2] = (srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11) | 0;
-                dstData[rowOffset + 3] = 255;
+                    dstData[rowOffset] = (srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11) | 0;
+                    dstData[rowOffset + 1] = (srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11) | 0;
+                    dstData[rowOffset + 2] = (srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11) | 0;
+                    dstData[rowOffset + 3] = 255;
+                }
             } else {
                 dstData[rowOffset] = 255;
                 dstData[rowOffset + 1] = 255;
@@ -2633,36 +3114,61 @@ function estimateSmoothBgGrid(data, w, h) {
     return { grid: smoothed, gw, gh };
 }
 
-function applyUnsharpMaskPureJS(data, w, h, amount) {
-    const len = w * h * 4;
-    const blurH = new Uint8ClampedArray(len);
-    const blurV = new Uint8ClampedArray(len);
+function applyUnsharpMaskPureJS(data, w, h, amount, isGrayOnly = false) {
+    const pxCount = w * h;
+    if (isGrayOnly) {
+        const blurH = new Uint8Array(pxCount);
+        const blurV = new Uint8Array(pxCount);
+        for (let y = 0; y < h; y++) {
+            const rowPx = y * w;
+            for (let x = 0; x < w; x++) {
+                const xm = x > 0 ? x - 1 : 0;
+                const xp = x < w - 1 ? x + 1 : w - 1;
+                blurH[rowPx + x] = (data[(rowPx + xm) << 2] + (data[(rowPx + x) << 2] << 1) + data[(rowPx + xp) << 2]) >> 2;
+            }
+        }
+        for (let y = 0; y < h; y++) {
+            const ym = y > 0 ? y - 1 : 0;
+            const yp = y < h - 1 ? y + 1 : h - 1;
+            const rM = ym * w, rC = y * w, rP = yp * w;
+            for (let x = 0; x < w; x++) {
+                blurV[rC + x] = (blurH[rM + x] + (blurH[rC + x] << 1) + blurH[rP + x]) >> 2;
+            }
+        }
+        for (let p = 0; p < pxCount; p++) {
+            const i = p << 2;
+            const v = data[i] + amount * (data[i] - blurV[p]);
+            const clamped = v < 0 ? 0 : (v > 255 ? 255 : v | 0);
+            data[i] = clamped;
+            data[i + 1] = clamped;
+            data[i + 2] = clamped;
+        }
+        return;
+    }
 
-    // Horizontal [1, 2, 1] / 4 pass
+    const len3 = pxCount * 3;
+    const blurH = new Uint8Array(len3);
+    const blurV = new Uint8Array(len3);
+
     for (let y = 0; y < h; y++) {
-        const rowOff = y * w * 4;
+        const rowPx = y * w;
         for (let x = 0; x < w; x++) {
             const xm = x > 0 ? x - 1 : 0;
             const xp = x < w - 1 ? x + 1 : w - 1;
-            const im = rowOff + xm * 4;
-            const ic = rowOff + x * 4;
-            const ip = rowOff + xp * 4;
-            blurH[ic] = (data[im] + (data[ic] << 1) + data[ip]) >> 2;
-            blurH[ic + 1] = (data[im + 1] + (data[ic + 1] << 1) + data[ip + 1]) >> 2;
-            blurH[ic + 2] = (data[im + 2] + (data[ic + 2] << 1) + data[ip + 2]) >> 2;
-            blurH[ic + 3] = 255;
+            const im = (rowPx + xm) << 2, ic = (rowPx + x) << 2, ip = (rowPx + xp) << 2;
+            const o3 = (rowPx + x) * 3;
+            blurH[o3] = (data[im] + (data[ic] << 1) + data[ip]) >> 2;
+            blurH[o3 + 1] = (data[im + 1] + (data[ic + 1] << 1) + data[ip + 1]) >> 2;
+            blurH[o3 + 2] = (data[im + 2] + (data[ic + 2] << 1) + data[ip + 2]) >> 2;
         }
     }
 
-    // Vertical [1, 2, 1] / 4 pass
     for (let y = 0; y < h; y++) {
         const ym = y > 0 ? y - 1 : 0;
         const yp = y < h - 1 ? y + 1 : h - 1;
-        const rM = ym * w * 4;
-        const rC = y * w * 4;
-        const rP = yp * w * 4;
+        const rM = ym * w * 3, rC = y * w * 3, rP = yp * w * 3;
         for (let x = 0; x < w; x++) {
-            const ox = x * 4;
+            const ox = x * 3;
             const im = rM + ox, ic = rC + ox, ip = rP + ox;
             blurV[ic] = (blurH[im] + (blurH[ic] << 1) + blurH[ip]) >> 2;
             blurV[ic + 1] = (blurH[im + 1] + (blurH[ic + 1] << 1) + blurH[ip + 1]) >> 2;
@@ -2670,29 +3176,137 @@ function applyUnsharpMaskPureJS(data, w, h, amount) {
         }
     }
 
-    for (let i = 0; i < len; i += 4) {
-        const r = data[i] + amount * (data[i] - blurV[i]);
-        const g = data[i + 1] + amount * (data[i + 1] - blurV[i + 1]);
-        const b = data[i + 2] + amount * (data[i + 2] - blurV[i + 2]);
-        data[i] = r < 0 ? 0 : (r > 255 ? 255 : r | 0);
-        data[i + 1] = g < 0 ? 0 : (g > 255 ? 255 : g | 0);
-        data[i + 2] = b < 0 ? 0 : (b > 255 ? 255 : b | 0);
+    for (let p = 0; p < pxCount; p++) {
+        const i4 = p << 2;
+        const i3 = p * 3;
+        const r = data[i4] + amount * (data[i4] - blurV[i3]);
+        const g = data[i4 + 1] + amount * (data[i4 + 1] - blurV[i3 + 1]);
+        const b = data[i4 + 2] + amount * (data[i4 + 2] - blurV[i3 + 2]);
+        data[i4] = r < 0 ? 0 : (r > 255 ? 255 : r | 0);
+        data[i4 + 1] = g < 0 ? 0 : (g > 255 ? 255 : g | 0);
+        data[i4 + 2] = b < 0 ? 0 : (b > 255 ? 255 : b | 0);
     }
 }
 
-/**
- * FAST PURE-JS / CANVAS DOCUMENT & ID CARD ENGINE
- * Runs 100% locally in-browser without OpenCV WASM stalls or main-thread freezes.
- */
-function processImageTransform(opts) {
-    if (activeIndex === -1) return;
-    const isLive = !!(opts && opts.isLive);
-    const hiddenCanvas = document.getElementById('canvas-hidden');
-    const canvasSrc = document.getElementById('canvas-src');
-    if (!hiddenCanvas || !canvasSrc || hiddenCanvas.width < 2 || hiddenCanvas.height < 2) return;
+async function applyUnsharpMaskChunked(data, w, h, amount, isGrayOnly, token) {
+    const pxCount = w * h;
+    let sliceStart = performance.now();
+
+    if (isGrayOnly) {
+        const blurH = new Uint8Array(pxCount);
+        const blurV = new Uint8Array(pxCount);
+        for (let y = 0; y < h; y++) {
+            if ((y & 63) === 0 && performance.now() - sliceStart > 12) {
+                await yieldStudioFrame();
+                if (token !== studioSessionToken) return false;
+                sliceStart = performance.now();
+            }
+            const rowPx = y * w;
+            for (let x = 0; x < w; x++) {
+                const xm = x > 0 ? x - 1 : 0;
+                const xp = x < w - 1 ? x + 1 : w - 1;
+                blurH[rowPx + x] = (data[(rowPx + xm) << 2] + (data[(rowPx + x) << 2] << 1) + data[(rowPx + xp) << 2]) >> 2;
+            }
+        }
+        for (let y = 0; y < h; y++) {
+            if ((y & 63) === 0 && performance.now() - sliceStart > 12) {
+                await yieldStudioFrame();
+                if (token !== studioSessionToken) return false;
+                sliceStart = performance.now();
+            }
+            const ym = y > 0 ? y - 1 : 0;
+            const yp = y < h - 1 ? y + 1 : h - 1;
+            const rM = ym * w, rC = y * w, rP = yp * w;
+            for (let x = 0; x < w; x++) {
+                blurV[rC + x] = (blurH[rM + x] + (blurH[rC + x] << 1) + blurH[rP + x]) >> 2;
+            }
+        }
+        for (let y = 0; y < h; y++) {
+            if ((y & 63) === 0 && performance.now() - sliceStart > 12) {
+                await yieldStudioFrame();
+                if (token !== studioSessionToken) return false;
+                sliceStart = performance.now();
+            }
+            const rowPx = y * w;
+            for (let x = 0; x < w; x++) {
+                const p = rowPx + x;
+                const i = p << 2;
+                const v = data[i] + amount * (data[i] - blurV[p]);
+                const clamped = v < 0 ? 0 : (v > 255 ? 255 : v | 0);
+                data[i] = clamped;
+                data[i + 1] = clamped;
+                data[i + 2] = clamped;
+            }
+        }
+        return true;
+    }
+
+    const len3 = pxCount * 3;
+    const blurH = new Uint8Array(len3);
+    const blurV = new Uint8Array(len3);
+
+    for (let y = 0; y < h; y++) {
+        if ((y & 63) === 0 && performance.now() - sliceStart > 12) {
+            await yieldStudioFrame();
+            if (token !== studioSessionToken) return false;
+            sliceStart = performance.now();
+        }
+        const rowPx = y * w;
+        for (let x = 0; x < w; x++) {
+            const xm = x > 0 ? x - 1 : 0;
+            const xp = x < w - 1 ? x + 1 : w - 1;
+            const im = (rowPx + xm) << 2, ic = (rowPx + x) << 2, ip = (rowPx + xp) << 2;
+            const o3 = (rowPx + x) * 3;
+            blurH[o3] = (data[im] + (data[ic] << 1) + data[ip]) >> 2;
+            blurH[o3 + 1] = (data[im + 1] + (data[ic + 1] << 1) + data[ip + 1]) >> 2;
+            blurH[o3 + 2] = (data[im + 2] + (data[ic + 2] << 1) + data[ip + 2]) >> 2;
+        }
+    }
+
+    for (let y = 0; y < h; y++) {
+        if ((y & 63) === 0 && performance.now() - sliceStart > 12) {
+            await yieldStudioFrame();
+            if (token !== studioSessionToken) return false;
+            sliceStart = performance.now();
+        }
+        const ym = y > 0 ? y - 1 : 0;
+        const yp = y < h - 1 ? y + 1 : h - 1;
+        const rM = ym * w * 3, rC = y * w * 3, rP = yp * w * 3;
+        for (let x = 0; x < w; x++) {
+            const ox = x * 3;
+            const im = rM + ox, ic = rC + ox, ip = rP + ox;
+            blurV[ic] = (blurH[im] + (blurH[ic] << 1) + blurH[ip]) >> 2;
+            blurV[ic + 1] = (blurH[im + 1] + (blurH[ic + 1] << 1) + blurH[ip + 1]) >> 2;
+            blurV[ic + 2] = (blurH[im + 2] + (blurH[ic + 2] << 1) + blurH[ip + 2]) >> 2;
+        }
+    }
+
+    for (let y = 0; y < h; y++) {
+        if ((y & 63) === 0 && performance.now() - sliceStart > 12) {
+            await yieldStudioFrame();
+            if (token !== studioSessionToken) return false;
+            sliceStart = performance.now();
+        }
+        const rowPx = y * w;
+        for (let x = 0; x < w; x++) {
+            const p = rowPx + x;
+            const i4 = p << 2;
+            const i3 = p * 3;
+            const r = data[i4] + amount * (data[i4] - blurV[i3]);
+            const g = data[i4 + 1] + amount * (data[i4 + 1] - blurV[i3 + 1]);
+            const b = data[i4 + 2] + amount * (data[i4 + 2] - blurV[i3 + 2]);
+            data[i4] = r < 0 ? 0 : (r > 255 ? 255 : r | 0);
+            data[i4 + 1] = g < 0 ? 0 : (g > 255 ? 255 : g | 0);
+            data[i4 + 2] = b < 0 ? 0 : (b > 255 ? 255 : b | 0);
+        }
+    }
+    return true;
+}
+
+function getPreparedTransformDimensions(hiddenCanvas, canvasSrc, isLive) {
     const displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
     const displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
-    if (!isFinite(displayW) || !isFinite(displayH) || displayW < 10 || displayH < 10) return;
+    if (!isFinite(displayW) || !isFinite(displayH) || displayW < 10 || displayH < 10) return null;
     if (!corners || !isValidCornerQuad(corners)) {
         initPointersStandard(displayW, displayH);
     }
@@ -2706,39 +3320,52 @@ function processImageTransform(opts) {
         workingCanvas.height = Math.max(10, Math.round(hiddenCanvas.height * liveScale));
         const wCtx = workingCanvas.getContext('2d');
         wCtx.imageSmoothingEnabled = true;
-        wCtx.imageSmoothingQuality = 'medium';
+        wCtx.imageSmoothingQuality = 'low';
         wCtx.drawImage(hiddenCanvas, 0, 0, workingCanvas.width, workingCanvas.height);
         srcCanvas = workingCanvas;
     }
 
+    const scaleX = srcCanvas.width / displayW;
+    const scaleY = srcCanvas.height / displayH;
+    const srcPts = {
+        tl: { x: corners.tl.x * scaleX, y: corners.tl.y * scaleY },
+        tr: { x: corners.tr.x * scaleX, y: corners.tr.y * scaleY },
+        br: { x: corners.br.x * scaleX, y: corners.br.y * scaleY },
+        bl: { x: corners.bl.x * scaleX, y: corners.bl.y * scaleY }
+    };
+
+    const widthTop = Math.hypot(srcPts.tr.x - srcPts.tl.x, srcPts.tr.y - srcPts.tl.y);
+    const widthBottom = Math.hypot(srcPts.br.x - srcPts.bl.x, srcPts.br.y - srcPts.bl.y);
+    const heightLeft = Math.hypot(srcPts.bl.x - srcPts.tl.x, srcPts.bl.y - srcPts.tl.y);
+    const heightRight = Math.hypot(srcPts.br.x - srcPts.tr.x, srcPts.br.y - srcPts.tr.y);
+
+    let dynamicWidth = Math.round(Math.max(widthTop, widthBottom));
+    let dynamicHeight = Math.round(Math.max(heightLeft, heightRight));
+    if (!isFinite(dynamicWidth) || dynamicWidth < 80) dynamicWidth = 600;
+    if (!isFinite(dynamicHeight) || dynamicHeight < 80) dynamicHeight = 400;
+
+    const maxOutDim = isLive ? MAX_LIVE_PREVIEW_DIM : MAX_CV_INPUT_DIM;
+    if (dynamicWidth > maxOutDim || dynamicHeight > maxOutDim) {
+        const clampScale = maxOutDim / Math.max(dynamicWidth, dynamicHeight);
+        dynamicWidth = Math.max(80, Math.round(dynamicWidth * clampScale));
+        dynamicHeight = Math.max(80, Math.round(dynamicHeight * clampScale));
+    }
+
+    return { displayW, displayH, srcCanvas, workingCanvas, srcPts, dynamicWidth, dynamicHeight };
+}
+
+function processImageTransformSync(opts) {
+    if (activeIndex === -1) return null;
+    const isLive = !!(opts && opts.isLive);
+    const hiddenCanvas = document.getElementById('canvas-hidden');
+    const canvasSrc = document.getElementById('canvas-src');
+    if (!hiddenCanvas || !canvasSrc || hiddenCanvas.width < 2 || hiddenCanvas.height < 2) return null;
+    const prep = getPreparedTransformDimensions(hiddenCanvas, canvasSrc, isLive);
+    if (!prep) return null;
+
+    const { displayW, displayH, srcCanvas, workingCanvas, srcPts, dynamicWidth, dynamicHeight } = prep;
     try {
-        const scaleX = srcCanvas.width / displayW;
-        const scaleY = srcCanvas.height / displayH;
-        const srcPts = {
-            tl: { x: corners.tl.x * scaleX, y: corners.tl.y * scaleY },
-            tr: { x: corners.tr.x * scaleX, y: corners.tr.y * scaleY },
-            br: { x: corners.br.x * scaleX, y: corners.br.y * scaleY },
-            bl: { x: corners.bl.x * scaleX, y: corners.bl.y * scaleY }
-        };
-
-        let widthTop = Math.hypot(srcPts.tr.x - srcPts.tl.x, srcPts.tr.y - srcPts.tl.y);
-        let widthBottom = Math.hypot(srcPts.br.x - srcPts.bl.x, srcPts.br.y - srcPts.bl.y);
-        let heightLeft = Math.hypot(srcPts.bl.x - srcPts.tl.x, srcPts.bl.y - srcPts.tl.y);
-        let heightRight = Math.hypot(srcPts.br.x - srcPts.tr.x, srcPts.br.y - srcPts.tr.y);
-
-        let dynamicWidth = Math.round(Math.max(widthTop, widthBottom));
-        let dynamicHeight = Math.round(Math.max(heightLeft, heightRight));
-        if (!isFinite(dynamicWidth) || dynamicWidth < 80) dynamicWidth = 600;
-        if (!isFinite(dynamicHeight) || dynamicHeight < 80) dynamicHeight = 400;
-
-        const maxOutDim = isLive ? MAX_LIVE_PREVIEW_DIM : MAX_CV_INPUT_DIM;
-        if (dynamicWidth > maxOutDim || dynamicHeight > maxOutDim) {
-            const clampScale = maxOutDim / Math.max(dynamicWidth, dynamicHeight);
-            dynamicWidth = Math.max(80, Math.round(dynamicWidth * clampScale));
-            dynamicHeight = Math.max(80, Math.round(dynamicHeight * clampScale));
-        }
-
-        const outCanvas = warpQuadCanvasPureJS(srcCanvas, srcPts, dynamicWidth, dynamicHeight);
+        const outCanvas = warpQuadCanvasPureJS(srcCanvas, srcPts, dynamicWidth, dynamicHeight, isLive);
         const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
         const imgData = outCtx.getImageData(0, 0, dynamicWidth, dynamicHeight);
         const data = imgData.data;
@@ -2755,32 +3382,20 @@ function processImageTransform(opts) {
             lut[v] = mapped < 0 ? 0 : (mapped > 255 ? 255 : mapped);
         }
 
-        let bgInfo = null;
-        if (shadowRemovalActive) {
-            bgInfo = estimateSmoothBgGrid(data, dynamicWidth, dynamicHeight);
-        }
+        const bgInfo = shadowRemovalActive ? estimateSmoothBgGrid(data, dynamicWidth, dynamicHeight) : null;
+        const isColorMode = (filterMode === 'COLOR' || filterMode === 'ENHANCE');
 
-        const getBgAt = (px, py) => {
-            if (!bgInfo) return 255;
-            const gx = Math.min(bgInfo.gw - 1, Math.max(0, (px * bgInfo.gw / dynamicWidth) | 0));
-            const gy = Math.min(bgInfo.gh - 1, Math.max(0, (py * bgInfo.gh / dynamicHeight) | 0));
-            return bgInfo.grid[gy * bgInfo.gw + gx];
-        };
-
-        if (filterMode === 'COLOR' || filterMode === 'ENHANCE') {
+        if (isColorMode) {
             let eqLut = null;
             if (filterMode === 'ENHANCE') {
                 const hist = new Int32Array(256);
                 for (let i = 0; i < data.length; i += 4) {
-                    const lum = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
-                    hist[lum]++;
+                    hist[(77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8]++;
                 }
-                let cdfMin = 0;
+                let cdfMin = 0, acc = 0;
                 const cdf = new Int32Array(256);
-                let acc = 0;
                 for (let k = 0; k < 256; k++) {
-                    acc += hist[k];
-                    cdf[k] = acc;
+                    acc += hist[k]; cdf[k] = acc;
                     if (!cdfMin && hist[k] > 0) cdfMin = acc;
                 }
                 eqLut = new Uint8Array(256);
@@ -2791,12 +3406,15 @@ function processImageTransform(opts) {
             }
 
             const doSat = Math.abs(sat - 1.0) > 0.01;
+            const bgGrid = bgInfo ? bgInfo.grid : null;
+            const bgW = bgInfo ? bgInfo.gw : 0;
+            const bgH = bgInfo ? bgInfo.gh : 0;
             for (let y = 0; y < dynamicHeight; y++) {
                 let rowOff = y * dynamicWidth * 4;
+                const gyRow = bgGrid ? (Math.min(bgH - 1, (y * bgH / dynamicHeight) | 0) * bgW) : 0;
                 for (let x = 0; x < dynamicWidth; x++) {
-                    const i = rowOff + x * 4;
+                    const i = rowOff + (x << 2);
                     let r = data[i], g = data[i + 1], b = data[i + 2];
-
                     if (eqLut) {
                         const lum = Math.max(1, (77 * r + 150 * g + 29 * b) >> 8);
                         const ratio = eqLut[lum] / lum;
@@ -2804,15 +3422,12 @@ function processImageTransform(opts) {
                         g = Math.min(255, (g * ratio) | 0);
                         b = Math.min(255, (b * ratio) | 0);
                     }
-
-                    if (bgInfo) {
-                        const bgVal = getBgAt(x, y);
-                        const scale = 255 / bgVal;
+                    if (bgGrid) {
+                        const scale = 255 / bgGrid[gyRow + Math.min(bgW - 1, (x * bgW / dynamicWidth) | 0)];
                         r = Math.min(255, (r * scale) | 0);
                         g = Math.min(255, (g * scale) | 0);
                         b = Math.min(255, (b * scale) | 0);
                     }
-
                     if (doSat) {
                         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
                         r = luma + (r - luma) * sat;
@@ -2822,46 +3437,210 @@ function processImageTransform(opts) {
                         g = g < 0 ? 0 : (g > 255 ? 255 : g | 0);
                         b = b < 0 ? 0 : (b > 255 ? 255 : b | 0);
                     }
-
-                    data[i] = lut[r];
-                    data[i + 1] = lut[g];
-                    data[i + 2] = lut[b];
-                    data[i + 3] = 255;
+                    data[i] = lut[r]; data[i + 1] = lut[g]; data[i + 2] = lut[b]; data[i + 3] = 255;
                 }
             }
         } else {
             const isThresh = (filterMode === 'THRESHOLD');
+            const bgGrid = bgInfo ? bgInfo.grid : null;
+            const bgW = bgInfo ? bgInfo.gw : 0;
+            const bgH = bgInfo ? bgInfo.gh : 0;
             for (let y = 0; y < dynamicHeight; y++) {
                 let rowOff = y * dynamicWidth * 4;
+                const gyRow = bgGrid ? (Math.min(bgH - 1, (y * bgH / dynamicHeight) | 0) * bgW) : 0;
                 for (let x = 0; x < dynamicWidth; x++) {
-                    const i = rowOff + x * 4;
+                    const i = rowOff + (x << 2);
                     let gray = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
-                    if (bgInfo) {
-                        const bgVal = getBgAt(x, y);
-                        gray = Math.min(255, ((gray * 255) / bgVal) | 0);
+                    if (bgGrid) {
+                        gray = Math.min(255, ((gray * 255) / bgGrid[gyRow + Math.min(bgW - 1, (x * bgW / dynamicWidth) | 0)]) | 0);
                     }
                     let outVal = lut[gray];
-                    if (isThresh) {
-                        outVal = outVal >= 175 ? 255 : 0;
-                    }
-                    data[i] = outVal;
-                    data[i + 1] = outVal;
-                    data[i + 2] = outVal;
-                    data[i + 3] = 255;
+                    if (isThresh) outVal = outVal >= 175 ? 255 : 0;
+                    data[i] = outVal; data[i + 1] = outVal; data[i + 2] = outVal; data[i + 3] = 255;
                 }
             }
         }
 
-        if (sharpness > 0.01) {
-            applyUnsharpMaskPureJS(data, dynamicWidth, dynamicHeight, sharpness);
+        if (!isLive && sharpness > 0.01) {
+            applyUnsharpMaskPureJS(data, dynamicWidth, dynamicHeight, sharpness, !isColorMode);
         }
 
         outCtx.putImageData(imgData, 0, 0);
         commitTransformedCanvasToUI(outCanvas);
+        return outCanvas;
     } catch (err) {
         console.warn('Studio transform fallback:', err);
         const fallbackCanvas = renderCanvasFallbackPreview(hiddenCanvas, displayW, displayH);
         if (fallbackCanvas) commitTransformedCanvasToUI(fallbackCanvas);
+        return fallbackCanvas;
+    } finally {
+        if (workingCanvas) {
+            workingCanvas.width = 1;
+            workingCanvas.height = 1;
+        }
+    }
+}
+
+/**
+ * COOPERATIVE CHUNKED DOCUMENT & ID CARD ENGINE
+ * Runs 100% locally in-browser with automatic frame yielding so main thread never freezes.
+ */
+async function processImageTransform(opts) {
+    if (activeIndex === -1) return null;
+    const isLive = !!(opts && opts.isLive);
+    const token = (opts && typeof opts.token === 'number') ? opts.token : studioSessionToken;
+    const modeAtStart = currentMode;
+    const hiddenCanvas = document.getElementById('canvas-hidden');
+    const canvasSrc = document.getElementById('canvas-src');
+    if (!hiddenCanvas || !canvasSrc || hiddenCanvas.width < 2 || hiddenCanvas.height < 2) return null;
+    const prep = getPreparedTransformDimensions(hiddenCanvas, canvasSrc, isLive);
+    if (!prep) return null;
+
+    const { displayW, displayH, srcCanvas, workingCanvas, srcPts, dynamicWidth, dynamicHeight } = prep;
+    let outCanvas = null;
+
+    try {
+        outCanvas = await warpQuadCanvasChunked(srcCanvas, srcPts, dynamicWidth, dynamicHeight, token, isLive);
+        if (!outCanvas || token !== studioSessionToken || modeAtStart !== currentMode) {
+            if (outCanvas) { outCanvas.width = 1; outCanvas.height = 1; }
+            return null;
+        }
+
+        const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+        const imgData = outCtx.getImageData(0, 0, dynamicWidth, dynamicHeight);
+        const data = imgData.data;
+        const totalPixels = dynamicWidth * dynamicHeight;
+
+        const alpha = parseFloat(document.getElementById('slider-contrast')?.value || '1');
+        const beta = parseInt(document.getElementById('slider-brightness')?.value || '0', 10);
+        const sat = parseFloat(document.getElementById('slider-saturation')?.value || '1');
+        const sharpness = parseFloat(document.getElementById('slider-sharpness')?.value || '0');
+
+        const lut = new Uint8Array(256);
+        for (let v = 0; v < 256; v++) {
+            const mapped = Math.round(alpha * v + beta);
+            lut[v] = mapped < 0 ? 0 : (mapped > 255 ? 255 : mapped);
+        }
+
+        const bgInfo = shadowRemovalActive ? estimateSmoothBgGrid(data, dynamicWidth, dynamicHeight) : null;
+        const isColorMode = (filterMode === 'COLOR' || filterMode === 'ENHANCE');
+        let sliceStart = performance.now();
+
+        if (isColorMode) {
+            let eqLut = null;
+            if (filterMode === 'ENHANCE') {
+                const hist = new Int32Array(256);
+                for (let i = 0; i < data.length; i += 4) {
+                    hist[(77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8]++;
+                }
+                let cdfMin = 0, acc = 0;
+                const cdf = new Int32Array(256);
+                for (let k = 0; k < 256; k++) {
+                    acc += hist[k]; cdf[k] = acc;
+                    if (!cdfMin && hist[k] > 0) cdfMin = acc;
+                }
+                eqLut = new Uint8Array(256);
+                const denom = Math.max(1, totalPixels - cdfMin);
+                for (let k = 0; k < 256; k++) {
+                    eqLut[k] = cdf[k] <= cdfMin ? 0 : Math.min(255, Math.round(((cdf[k] - cdfMin) * 255) / denom));
+                }
+            }
+
+            const doSat = Math.abs(sat - 1.0) > 0.01;
+            const bgGrid = bgInfo ? bgInfo.grid : null;
+            const bgW = bgInfo ? bgInfo.gw : 0;
+            const bgH = bgInfo ? bgInfo.gh : 0;
+
+            for (let y = 0; y < dynamicHeight; y++) {
+                if ((y & 63) === 0 && performance.now() - sliceStart > 12) {
+                    await yieldStudioFrame();
+                    if (token !== studioSessionToken || modeAtStart !== currentMode) {
+                        outCanvas.width = 1; outCanvas.height = 1;
+                        return null;
+                    }
+                    sliceStart = performance.now();
+                }
+                let rowOff = y * dynamicWidth * 4;
+                const gyRow = bgGrid ? (Math.min(bgH - 1, (y * bgH / dynamicHeight) | 0) * bgW) : 0;
+                for (let x = 0; x < dynamicWidth; x++) {
+                    const i = rowOff + (x << 2);
+                    let r = data[i], g = data[i + 1], b = data[i + 2];
+
+                    if (eqLut) {
+                        const lum = Math.max(1, (77 * r + 150 * g + 29 * b) >> 8);
+                        const ratio = eqLut[lum] / lum;
+                        r = Math.min(255, (r * ratio) | 0);
+                        g = Math.min(255, (g * ratio) | 0);
+                        b = Math.min(255, (b * ratio) | 0);
+                    }
+                    if (bgGrid) {
+                        const scale = 255 / bgGrid[gyRow + Math.min(bgW - 1, (x * bgW / dynamicWidth) | 0)];
+                        r = Math.min(255, (r * scale) | 0);
+                        g = Math.min(255, (g * scale) | 0);
+                        b = Math.min(255, (b * scale) | 0);
+                    }
+                    if (doSat) {
+                        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                        r = luma + (r - luma) * sat;
+                        g = luma + (g - luma) * sat;
+                        b = luma + (b - luma) * sat;
+                        r = r < 0 ? 0 : (r > 255 ? 255 : r | 0);
+                        g = g < 0 ? 0 : (g > 255 ? 255 : g | 0);
+                        b = b < 0 ? 0 : (b > 255 ? 255 : b | 0);
+                    }
+                    data[i] = lut[r]; data[i + 1] = lut[g]; data[i + 2] = lut[b]; data[i + 3] = 255;
+                }
+            }
+        } else {
+            const isThresh = (filterMode === 'THRESHOLD');
+            const bgGrid = bgInfo ? bgInfo.grid : null;
+            const bgW = bgInfo ? bgInfo.gw : 0;
+            const bgH = bgInfo ? bgInfo.gh : 0;
+
+            for (let y = 0; y < dynamicHeight; y++) {
+                if ((y & 63) === 0 && performance.now() - sliceStart > 12) {
+                    await yieldStudioFrame();
+                    if (token !== studioSessionToken || modeAtStart !== currentMode) {
+                        outCanvas.width = 1; outCanvas.height = 1;
+                        return null;
+                    }
+                    sliceStart = performance.now();
+                }
+                let rowOff = y * dynamicWidth * 4;
+                const gyRow = bgGrid ? (Math.min(bgH - 1, (y * bgH / dynamicHeight) | 0) * bgW) : 0;
+                for (let x = 0; x < dynamicWidth; x++) {
+                    const i = rowOff + (x << 2);
+                    let gray = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
+                    if (bgGrid) {
+                        gray = Math.min(255, ((gray * 255) / bgGrid[gyRow + Math.min(bgW - 1, (x * bgW / dynamicWidth) | 0)]) | 0);
+                    }
+                    let outVal = lut[gray];
+                    if (isThresh) outVal = outVal >= 175 ? 255 : 0;
+                    data[i] = outVal; data[i + 1] = outVal; data[i + 2] = outVal; data[i + 3] = 255;
+                }
+            }
+        }
+
+        if (!isLive && sharpness > 0.01) {
+            const ok = await applyUnsharpMaskChunked(data, dynamicWidth, dynamicHeight, sharpness, !isColorMode, token);
+            if (!ok || token !== studioSessionToken || modeAtStart !== currentMode) {
+                outCanvas.width = 1; outCanvas.height = 1;
+                return null;
+            }
+        }
+
+        if (token !== studioSessionToken || modeAtStart !== currentMode) {
+            outCanvas.width = 1; outCanvas.height = 1;
+            return null;
+        }
+        outCtx.putImageData(imgData, 0, 0);
+        commitTransformedCanvasToUI(outCanvas);
+        return outCanvas;
+    } catch (err) {
+        console.warn('Studio transform fallback:', err);
+        const fallbackCanvas = renderCanvasFallbackPreview(hiddenCanvas, displayW, displayH);
+        if (fallbackCanvas && token === studioSessionToken) commitTransformedCanvasToUI(fallbackCanvas);
+        return fallbackCanvas;
     } finally {
         if (workingCanvas) {
             workingCanvas.width = 1;
@@ -3413,7 +4192,7 @@ function processAllImages() {
         btnOpt.disabled = true;
     }
 
-    let chainProcess = (idx) => {
+    let chainProcess = async (idx) => {
         if (idx >= imageArray.length) {
             setActiveImage(indexBackup);
             if (btnOpt) {
@@ -3430,12 +4209,10 @@ function processAllImages() {
         }
 
         setActiveImage(idx);
-        setTimeout(() => {
-            processImageTransform({ isLive: false });
-            setTimeout(() => {
-                chainProcess(idx + 1);
-            }, 25);
-        }, 25);
+        await new Promise(r => setTimeout(r, 20));
+        await processImageTransform({ isLive: false, token: studioSessionToken });
+        await new Promise(r => setTimeout(r, 15));
+        chainProcess(idx + 1);
     };
     chainProcess(0);
 }
@@ -4513,6 +5290,125 @@ async function sendStudioTo(studioType, destination) {
 }
 window.sendStudioTo = sendStudioTo;
 
+if (typeof window.openSendToMenu !== 'function') {
+    let _docSendToTrigger = null;
+    let _docSendToOutside = null;
+    let _docSendToKey = null;
+
+    const closeDocSendToMenu = function () {
+        const existing = document.getElementById('monuSendToPopover');
+        if (existing) existing.remove();
+        if (_docSendToOutside) {
+            document.removeEventListener('mousedown', _docSendToOutside, true);
+            document.removeEventListener('touchstart', _docSendToOutside, true);
+            _docSendToOutside = null;
+        }
+        if (_docSendToKey) {
+            document.removeEventListener('keydown', _docSendToKey, true);
+            _docSendToKey = null;
+        }
+        if (_docSendToTrigger) {
+            _docSendToTrigger.setAttribute('aria-expanded', 'false');
+            _docSendToTrigger = null;
+        }
+    };
+    window.closeSendToMenu = closeDocSendToMenu;
+
+    window.openSendToMenu = function (sourceContext, triggerBtn) {
+        if (!triggerBtn) return;
+        if (_docSendToTrigger === triggerBtn && document.getElementById('monuSendToPopover')) {
+            closeDocSendToMenu();
+            return;
+        }
+        closeDocSendToMenu();
+
+        let options = [];
+        if (sourceContext === 'id') {
+            options = [
+                { icon: '🎨', title: 'Image Editor', sub: 'Compress KB size, resize & adjust ID card colors', action: () => window.sendStudioTo('id', 'editor') },
+                { icon: '📸', title: 'Passport Photo Maker', sub: 'Crop passport size, remove background & print sheet', action: () => window.sendStudioTo('id', 'passport') },
+                { icon: '🖼️', title: 'Images to PDF Tool', sub: 'Convert ID card directly into PDF', action: () => window.sendStudioTo('id', 'img2pdf') },
+                { icon: '🗜️', title: 'PDF Optimizer Tool', sub: 'Optimize ID card as target-KB PDF', action: () => window.sendStudioTo('id', 'pdfcompress') }
+            ];
+        } else {
+            options = [
+                { icon: '🎨', title: 'Image Editor', sub: 'Compress KB size, resize, crop & adjust colors', action: () => window.sendStudioTo('doc', 'editor') },
+                { icon: '📸', title: 'Passport Photo Maker', sub: 'Crop passport size, remove background & print sheet', action: () => window.sendStudioTo('doc', 'passport') },
+                { icon: '🖼️', title: 'Images to PDF Tool', sub: 'Send all scanned pages into PDF compiler', action: () => window.sendStudioTo('doc', 'img2pdf') },
+                { icon: '🗜️', title: 'PDF Optimizer Tool', sub: 'Compress & optimize scanned pages into target KB PDF', action: () => window.sendStudioTo('doc', 'pdfcompress') }
+            ];
+        }
+
+        const pop = document.createElement('div');
+        pop.id = 'monuSendToPopover';
+        pop.className = 'send-to-popover';
+        pop.setAttribute('role', 'menu');
+
+        const header = document.createElement('div');
+        header.className = 'send-to-popover-header';
+        header.innerHTML = '<span>Send Image To</span>';
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'send-to-close-btn';
+        closeBtn.setAttribute('aria-label', 'Close menu');
+        closeBtn.textContent = '✕';
+        closeBtn.onclick = closeDocSendToMenu;
+        header.appendChild(closeBtn);
+        pop.appendChild(header);
+
+        options.forEach((opt) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'send-to-option';
+            btn.setAttribute('role', 'menuitem');
+            btn.innerHTML = `
+                <span class="send-to-option-icon">${opt.icon}</span>
+                <span class="send-to-option-text">
+                    <span class="send-to-option-title">${opt.title}</span>
+                    <span class="send-to-option-sub">${opt.sub}</span>
+                </span>
+                <span class="send-to-option-arrow">→</span>`;
+            btn.onclick = (ev) => {
+                ev.stopPropagation();
+                closeDocSendToMenu();
+                opt.action();
+            };
+            pop.appendChild(btn);
+        });
+
+        document.body.appendChild(pop);
+        _docSendToTrigger = triggerBtn;
+        triggerBtn.setAttribute('aria-expanded', 'true');
+
+        const tr = triggerBtn.getBoundingClientRect();
+        const pr = pop.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - tr.bottom;
+        const spaceAbove = tr.top;
+        const top = (spaceBelow >= pr.height + 12 || spaceBelow >= spaceAbove)
+            ? Math.min(window.innerHeight - pr.height - 12, tr.bottom + 8)
+            : Math.max(12, tr.top - pr.height - 8);
+        let left = tr.left + (tr.width / 2) - (pr.width / 2);
+        left = Math.max(12, Math.min(left, window.innerWidth - pr.width - 12));
+
+        pop.style.top = `${Math.round(top)}px`;
+        pop.style.left = `${Math.round(left)}px`;
+
+        _docSendToOutside = (ev) => {
+            if (!pop.contains(ev.target) && ev.target !== triggerBtn && !triggerBtn.contains(ev.target)) {
+                closeDocSendToMenu();
+            }
+        };
+        _docSendToKey = (ev) => {
+            if (ev.key === 'Escape') closeDocSendToMenu();
+        };
+        setTimeout(() => {
+            document.addEventListener('mousedown', _docSendToOutside, true);
+            document.addEventListener('touchstart', _docSendToOutside, true);
+            document.addEventListener('keydown', _docSendToKey, true);
+        }, 0);
+    };
+}
+
 // ═══ CONTEXT MENU HELPERS: DOC & ID STUDIO RESET / CLEAR ═══
 window.hasDocOrIdWork = function(mode) {
     const m = mode || currentMode;
@@ -4600,6 +5496,22 @@ window.clearActiveDocOrIdWork = function(mode) {
     }
 
     tempCurrentCroppedCanvas = null;
+    if (Array.isArray(imageArray)) {
+        imageArray.forEach(item => {
+            if (!item) return;
+            if (item.processedCanvas) {
+                item.processedCanvas.width = 1;
+                item.processedCanvas.height = 1;
+                item.processedCanvas = null;
+            }
+            if (item.objectUrl) {
+                try { URL.revokeObjectURL(item.objectUrl); } catch (_) {}
+                item.objectUrl = null;
+            }
+            item.blob = null;
+            item.element = null;
+        });
+    }
     imageArray = [];
     activeIndex = -1;
     corners = null;

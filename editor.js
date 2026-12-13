@@ -1382,7 +1382,7 @@ function switchTool(id, btn, skipRouteSync = false) {
             window.MonuRouter.syncToolRoute(EDITOR_CLEAN_ROUTES[id]);
         }
     }
-    if (!skipRouteSync && typeof restoreSessionForTool === 'function') {
+    if (typeof restoreSessionForTool === 'function') {
         restoreSessionForTool(id);
     }
     if (!skipRouteSync && !_restoringEditorSession && IMG && !isStandalone) {
@@ -1402,27 +1402,21 @@ async function normalizeEditorUploadedImage(img, file, rawObjUrl) {
     const finalScale = MAX_EDITOR_INPUT_DIM / maxDim;
     const targetW = Math.max(1, Math.round(rawW * finalScale));
     const targetH = Math.max(1, Math.round(rawH * finalScale));
-    let curCanvas = null;
-    let srcDrawable = img;
-    let curW = rawW;
-    let curH = rawH;
 
-    while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
-        const nextW = Math.max(targetW, Math.round(curW * 0.5));
-        const nextH = Math.max(targetH, Math.round(curH * 0.5));
-        const stepC = document.createElement('canvas');
-        stepC.width = nextW;
-        stepC.height = nextH;
-        const sctx = stepC.getContext('2d');
-        sctx.imageSmoothingEnabled = true;
-        sctx.imageSmoothingQuality = 'high';
-        sctx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, nextW, nextH);
-        if (curCanvas) { curCanvas.width = 1; curCanvas.height = 1; }
-        curCanvas = stepC;
-        srcDrawable = stepC;
-        curW = nextW;
-        curH = nextH;
-        await new Promise(r => setTimeout(r, 0));
+    let srcDrawable = img;
+    let resizedBm = null;
+    if (file && typeof createImageBitmap === 'function') {
+        try {
+            resizedBm = await createImageBitmap(file, {
+                imageOrientation: 'from-image',
+                resizeWidth: targetW,
+                resizeHeight: targetH,
+                resizeQuality: 'high'
+            });
+            srcDrawable = resizedBm;
+        } catch (_) {
+            resizedBm = null;
+        }
     }
 
     const out = document.createElement('canvas');
@@ -1435,9 +1429,12 @@ async function normalizeEditorUploadedImage(img, file, rawObjUrl) {
         octx.fillRect(0, 0, targetW, targetH);
     }
     octx.imageSmoothingEnabled = true;
-    octx.imageSmoothingQuality = 'high';
-    octx.drawImage(srcDrawable, 0, 0, curW, curH, 0, 0, targetW, targetH);
-    if (curCanvas) { curCanvas.width = 1; curCanvas.height = 1; }
+    octx.imageSmoothingQuality = 'medium';
+    octx.drawImage(srcDrawable, 0, 0, targetW, targetH);
+    if (resizedBm && typeof resizedBm.close === 'function') {
+        try { resizedBm.close(); } catch (_) {}
+        resizedBm = null;
+    }
 
     const mime = isPngLike ? 'image/png' : 'image/jpeg';
     const normBlob = await new Promise((res) => out.toBlob(res, mime, isPngLike ? undefined : 0.94));
@@ -1449,6 +1446,7 @@ async function normalizeEditorUploadedImage(img, file, rawObjUrl) {
     const normUrl = trackEditorObjectUrl(URL.createObjectURL(normBlob));
     const normImg = await new Promise((res, rej) => {
         const im = new Image();
+        im.decoding = 'async';
         im.onload = () => res(im);
         im.onerror = rej;
         im.src = normUrl;
@@ -1456,7 +1454,7 @@ async function normalizeEditorUploadedImage(img, file, rawObjUrl) {
     return { img: normImg, url: normUrl, file };
 }
 
-function loadEditorImg(input) {
+async function loadEditorImg(input) {
     const file = (input instanceof File || input instanceof Blob)
         ? input
         : (input && input.files && input.files[0]);
@@ -1471,62 +1469,92 @@ function loadEditorImg(input) {
     FNAME = (file.name || 'image').replace(/\.[^/.]+$/, '');
     showEditorProgress(true);
 
+    const applyLoadedEditorImage = (activeImg, activeUrl) => {
+        resetCompressBaseImage();
+        RESULT = null;
+        if (typeof cropDirty !== 'undefined') cropDirty = false;
+        IMG = activeImg;
+        resetCompressStatsCard();
+        HISTORY = [];
+        HIST_IDX = -1;
+        const origImg = document.getElementById('origImg');
+        const livePreviewImg = document.getElementById('livePreviewImg');
+        const resInfo = document.getElementById('resInfo');
+        const rW = document.getElementById('rW');
+        const rH = document.getElementById('rH');
+        const changeImgBtn = document.getElementById('changeImgBtn');
+        const resetImgBtn = document.getElementById('resetImgBtn');
+        const deleteImgBtn = document.getElementById('deleteImgBtn');
+        const uploadZone = document.getElementById('editorUploadZone');
+        const singlePreview = document.getElementById('editorSinglePreview');
+
+        if (origImg) origImg.src = activeUrl;
+        if (livePreviewImg) {
+            livePreviewImg.src = activeUrl;
+            livePreviewImg.style.filter = 'none';
+            livePreviewImg.style.transform = '';
+        }
+        if (uploadZone) uploadZone.style.display = 'none';
+        if (singlePreview) singlePreview.style.display = 'flex';
+        if (resInfo) resInfo.textContent = 'Adjust controls to render preview';
+        finishEditorProgress();
+        showEditorStatus('✅ Image loaded! Select any editing tool.', 'ok');
+        pushHistory(activeUrl, 'Original', file.size || 0);
+        updateImageInfoBar(activeImg, activeUrl, FNAME, file);
+        updateEditorFilenameUI(true);
+        if (rW) rW.placeholder = activeImg.width;
+        if (rH) rH.placeholder = activeImg.height;
+        if (changeImgBtn) changeImgBtn.style.display = '';
+        if (resetImgBtn) resetImgBtn.style.display = '';
+        if (deleteImgBtn) deleteImgBtn.style.display = '';
+        const dlBtn = document.getElementById('btnEditorDownload');
+        const sendBtn = document.getElementById('btnEditorSendTo');
+        if (dlBtn) dlBtn.disabled = false;
+        if (sendBtn) sendBtn.disabled = false;
+
+        if (window.MonuSessionManager && window.MonuSessionManager.setProcessingLocation) {
+            window.MonuSessionManager.setProcessingLocation('COMPLETED_BROWSER');
+        }
+
+        switchTool(TOOL, null, true);
+        scheduleEditorSessionSave('editor', 550);
+    };
+
+    const isSvg = /svg/i.test(file.type || '') || /\.svg$/i.test(file.name || '');
+    if (!isSvg && typeof window._svtNormalizeImageWorker === 'function') {
+        const isPngLike = /image\/(png|webp|gif)/i.test(file.type || '') || /\.(png|webp|gif)$/i.test(file.name || '');
+        const mime = isPngLike ? 'image/png' : 'image/jpeg';
+        try {
+            const wRes = await window._svtNormalizeImageWorker(file, MAX_EDITOR_INPUT_DIM, 150, 0.94, {
+                outputMime: mime,
+                skipFill: isPngLike,
+                skipIfWithinLimit: true,
+                skipThumb: true
+            });
+            if (wRes && wRes.normBlob) {
+                const normUrl = trackEditorObjectUrl(URL.createObjectURL(wRes.normBlob));
+                const normImg = await new Promise((res, rej) => {
+                    const im = new Image();
+                    im.decoding = 'async';
+                    im.onload = () => res(im);
+                    im.onerror = rej;
+                    im.src = normUrl;
+                });
+                applyLoadedEditorImage(normImg, normUrl);
+                return;
+            }
+        } catch (_) {
+            // Fall through cleanly to main-thread fallback
+        }
+    }
+
     const objUrl = trackEditorObjectUrl(URL.createObjectURL(file));
     const img = new Image();
+    img.decoding = 'async';
     img.onload = async () => {
         try {
             const norm = await normalizeEditorUploadedImage(img, file, objUrl);
-            const activeImg = norm.img;
-            const activeUrl = norm.url;
-
-            resetCompressBaseImage();
-            RESULT = null;
-            if (typeof cropDirty !== 'undefined') cropDirty = false;
-            IMG = activeImg;
-            resetCompressStatsCard();
-            HISTORY = [];
-            HIST_IDX = -1;
-            const origImg = document.getElementById('origImg');
-            const livePreviewImg = document.getElementById('livePreviewImg');
-            const resInfo = document.getElementById('resInfo');
-            const rW = document.getElementById('rW');
-            const rH = document.getElementById('rH');
-            const changeImgBtn = document.getElementById('changeImgBtn');
-            const resetImgBtn = document.getElementById('resetImgBtn');
-            const deleteImgBtn = document.getElementById('deleteImgBtn');
-            const uploadZone = document.getElementById('editorUploadZone');
-            const singlePreview = document.getElementById('editorSinglePreview');
-
-            if (origImg) origImg.src = activeUrl;
-            if (livePreviewImg) {
-                livePreviewImg.src = activeUrl;
-                livePreviewImg.style.filter = 'none';
-                livePreviewImg.style.transform = '';
-            }
-            if (uploadZone) uploadZone.style.display = 'none';
-            if (singlePreview) singlePreview.style.display = 'flex';
-            if (resInfo) resInfo.textContent = 'Adjust controls to render preview';
-            finishEditorProgress();
-            showEditorStatus('✅ Image loaded! Select any editing tool.', 'ok');
-            pushHistory(activeUrl, 'Original', file.size || 0);
-            updateImageInfoBar(activeImg, activeUrl, FNAME, file);
-            updateEditorFilenameUI(true);
-            if (rW) rW.placeholder = activeImg.width;
-            if (rH) rH.placeholder = activeImg.height;
-            if (changeImgBtn) changeImgBtn.style.display = '';
-            if (resetImgBtn) resetImgBtn.style.display = '';
-            if (deleteImgBtn) deleteImgBtn.style.display = '';
-            const dlBtn = document.getElementById('btnEditorDownload');
-            const sendBtn = document.getElementById('btnEditorSendTo');
-            if (dlBtn) dlBtn.disabled = false;
-            if (sendBtn) sendBtn.disabled = false;
-
-            if (window.MonuSessionManager && window.MonuSessionManager.setProcessingLocation) {
-                window.MonuSessionManager.setProcessingLocation('COMPLETED_BROWSER');
-            }
-
-            switchTool(TOOL, null, true);
-            scheduleEditorSessionSave('editor', 550);
+            applyLoadedEditorImage(norm.img, norm.url);
         } catch (err) {
             finishEditorProgress();
             console.warn('loadEditorImg normalize error:', err);
@@ -5472,6 +5500,30 @@ onEditorDomReady(() => {
     })();
 });
 
+function getEditorTabId() {
+    if (window.MonuTabSession && typeof window.MonuTabSession.getTabId === 'function') {
+        return window.MonuTabSession.getTabId();
+    }
+    try {
+        let id = window.sessionStorage.getItem('svt_tab_session_id');
+        if (!id) {
+            id = 'tab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+            window.sessionStorage.setItem('svt_tab_session_id', id);
+        }
+        return id;
+    } catch (_) {
+        if (!window._svtFallbackTabId) {
+            window._svtFallbackTabId = 'tab_mem_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+        }
+        return window._svtFallbackTabId;
+    }
+}
+
+function matchesEditorTab(saved) {
+    if (!saved || typeof saved !== 'object' || !saved.tabId) return false;
+    return saved.tabId === getEditorTabId();
+}
+
 // ═══ INDEXEDDB PERSISTENT SESSION ENGINE (IMAGE EDITOR, IMG2PDF, PDF OPTIMIZER, PDF WATERMARK) ═══
 async function saveEditorMainSession() {
     if (!window.ImagePDFEditorDB || _restoringEditorSession) return false;
@@ -5502,6 +5554,7 @@ async function saveEditorMainSession() {
         }
 
         const payload = {
+            tabId: getEditorTabId(),
             fname: FNAME || 'image',
             customFname: CUSTOM_EDITOR_FNAME || '',
             fileName: IMG_FILE ? IMG_FILE.name : (FNAME || 'image') + '.png',
@@ -5554,7 +5607,7 @@ async function restoreEditorMainSession() {
     if (!window.ImagePDFEditorDB || IMG) return false;
     try {
         const saved = await window.ImagePDFEditorDB.getEditorData(EDITOR_SESSION_KEYS.editor);
-        if (!saved || !saved.imgBlob) return false;
+        if (!saved || !saved.imgBlob || !matchesEditorTab(saved)) return false;
 
         _restoringEditorSession = true;
         _preserveAdjustmentsDuringRestore = true;
@@ -5723,6 +5776,7 @@ async function saveImg2PdfSession() {
         }
         if (!items.length) return false;
         return await window.ImagePDFEditorDB.saveEditorData(EDITOR_SESSION_KEYS.img2pdf, {
+            tabId: getEditorTabId(),
             items,
             activeIdx: i2pActiveIdx,
             controls: {
@@ -5747,7 +5801,7 @@ async function restoreImg2PdfSession() {
     if (!window.ImagePDFEditorDB || img2pdfFiles.length > 0) return false;
     try {
         const saved = await window.ImagePDFEditorDB.getEditorData(EDITOR_SESSION_KEYS.img2pdf);
-        if (!saved || !Array.isArray(saved.items) || !saved.items.length) return false;
+        if (!saved || !Array.isArray(saved.items) || !saved.items.length || !matchesEditorTab(saved)) return false;
         _restoringEditorSession = true;
 
         const restored = [];
@@ -5836,6 +5890,7 @@ async function savePdfOptSession() {
             }
         }
         return await window.ImagePDFEditorDB.saveEditorData(EDITOR_SESSION_KEYS.pdfopt, {
+            tabId: getEditorTabId(),
             sourceFiles,
             pages,
             activeIdx: pdfOptActiveIdx,
@@ -5863,7 +5918,7 @@ async function restorePdfOptSession() {
     if (!window.ImagePDFEditorDB || pdfOptPages.length > 0) return false;
     try {
         const saved = await window.ImagePDFEditorDB.getEditorData(EDITOR_SESSION_KEYS.pdfopt);
-        if (!saved || !Array.isArray(saved.pages) || !saved.pages.length) return false;
+        if (!saved || !Array.isArray(saved.pages) || !saved.pages.length || !matchesEditorTab(saved)) return false;
 
         await new Promise((resolve) => {
             ensurePdfLibs(async (libErr) => {
@@ -5984,6 +6039,7 @@ async function savePdfWatermarkSession() {
             : null;
 
         return await window.ImagePDFEditorDB.saveEditorData(EDITOR_SESSION_KEYS.pdfwm, {
+            tabId: getEditorTabId(),
             pdfBlob,
             pdfName: pdfWmState.file ? pdfWmState.file.name : 'Document.pdf',
             currentPage: pdfWmState.currentPage || 1,
@@ -6017,7 +6073,7 @@ async function restorePdfWatermarkSession() {
     if (!window.ImagePDFEditorDB || pdfWmState.rawPdfBytes) return false;
     try {
         const saved = await window.ImagePDFEditorDB.getEditorData(EDITOR_SESSION_KEYS.pdfwm);
-        if (!saved || (!saved.pdfBlob && !saved.logoBlob)) return false;
+        if (!saved || (!saved.pdfBlob && !saved.logoBlob) || !matchesEditorTab(saved)) return false;
 
         await new Promise((resolve) => {
             ensurePdfWatermarkLibs(async (libErr) => {

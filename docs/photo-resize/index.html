@@ -161,7 +161,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 
     <!-- Centralized Domain & Site Configuration -->
-    <script src="/site-config.js"></script>
+    <script src="/site-config.js?v=20261213a"></script>
 
     <!-- External Client Libraries (OpenCV.js, jsPDF, PDF.js, PDF-Lib) are loaded on demand by SmartVleLibs -->
     <!-- Google Fonts: Inter -->
@@ -963,9 +963,9 @@
                                 <div class="control-label"><span>Aspect Ratio Presets</span></div>
                                 <div class="aspect-presets-grid" id="aspectPresets" style="grid-template-columns: 1fr 1fr;">
                                     <button class="ap-btn active" onclick="setAspectPreset(0, 0, this)">Freeform</button>
-                                    <button class="ap-btn" onclick="setAspectPreset(3.5, 4.5, this)">3.5 × 4.5 ID Photo</button>
-                                    <button class="ap-btn" onclick="setAspectPreset(2.5, 3.5, this)">2.5 × 3.5 Stamp</button>
-                                    <button class="ap-btn" onclick="setAspectPreset(4.5, 2, this)">4.5 × 2 Horizontal</button>
+                                    <button class="ap-btn" onclick="setAspectPreset(3.5, 4.5, this)">3.5 x 4.5 ID Photo</button>
+                                    <button class="ap-btn" onclick="setAspectPreset(2.5, 3.5, this)">2.5 x 3.5 Stamp</button>
+                                    <button class="ap-btn" onclick="setAspectPreset(4.5, 2, this)">4.5 x 2 Horizontal</button>
                                 </div>
                             </div>
                             <div style="display:grid; grid-template-columns:1fr auto 1fr; gap:8px; align-items:center; margin-top:8px;">
@@ -1654,7 +1654,7 @@ document.addEventListener('keydown', function(e) {
 </script>
 
 <!-- Core Engine Scripts (Feature modules load on demand via SmartVleLibs) -->
-<script src="/site-router.js?v=20261202a" defer></script>
+<script src="/site-router.js?v=20261213a" defer></script>
 <script src="/pwa-controller.js" defer></script>
 </body>
 </html>

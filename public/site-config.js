@@ -65,6 +65,39 @@
     window.MONU_SITE_CONFIG = SITE_CONFIG;
     window.MONU_CONFIG = SITE_CONFIG;
 
+    // ═══ TAB-SCOPED SESSION HELPER (Prevents closed-tab/incognito stale image restore in new tabs) ═══
+    if (!window.MonuTabSession) {
+        const TAB_SESSION_STORAGE_KEY = 'svt_tab_session_id';
+        let _cachedTabId = null;
+        window.MonuTabSession = {
+            storageKey: TAB_SESSION_STORAGE_KEY,
+            getTabId: function () {
+                if (_cachedTabId) return _cachedTabId;
+                try {
+                    const existing = window.sessionStorage.getItem(TAB_SESSION_STORAGE_KEY);
+                    if (existing) {
+                        _cachedTabId = existing;
+                        return _cachedTabId;
+                    }
+                    const nextId = 'tab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+                    window.sessionStorage.setItem(TAB_SESSION_STORAGE_KEY, nextId);
+                    _cachedTabId = nextId;
+                    return _cachedTabId;
+                } catch (_) {
+                    _cachedTabId = 'tab_mem_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+                    return _cachedTabId;
+                }
+            },
+            matchesCurrentTab: function (saved) {
+                if (!saved || typeof saved !== 'object' || !saved.tabId) return false;
+                return saved.tabId === this.getTabId();
+            }
+        };
+        try {
+            window.MonuTabSession.getTabId();
+        } catch (_) {}
+    }
+
     // ═══ SHARED INDEXEDDB STORAGE WRAPPERS (Preserved Schemas) ═══
     if (!window.DocIDStudioDB) {
         window.DocIDStudioDB = {
@@ -490,14 +523,14 @@
     };
 
     const FEATURE_SCRIPTS = {
-        doc: ['/script.js?v=20261212a'],
+        doc: ['/script.js?v=20261213a'],
         editor: [
             '/browser-image-compression.js',
             '/smart-optimizer.js?v=20261118d',
-            '/script.js?v=20261212a',
-            '/editor.js?v=20261119f'
+            '/script.js?v=20261213a',
+            '/editor.js?v=20261213a'
         ],
-        passport: ['/passport-maker.js?v=20261118c'],
+        passport: ['/passport-maker.js?v=20261213a'],
         routeGuides: ['/route-guides.js?v=20261202a'],
         videos: ['/videos-config.js?v=20261118a', '/tutorial-videos.js?v=20261114'],
         contextMenu: ['/context-menu.js?v=20261119d']

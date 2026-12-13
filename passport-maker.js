@@ -201,6 +201,30 @@
         });
     }
 
+    function getPassportTabId() {
+        if (window.MonuTabSession && typeof window.MonuTabSession.getTabId === 'function') {
+            return window.MonuTabSession.getTabId();
+        }
+        try {
+            let id = window.sessionStorage.getItem('svt_tab_session_id');
+            if (!id) {
+                id = 'tab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+                window.sessionStorage.setItem('svt_tab_session_id', id);
+            }
+            return id;
+        } catch (_) {
+            if (!window._svtFallbackTabId) {
+                window._svtFallbackTabId = 'tab_mem_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+            }
+            return window._svtFallbackTabId;
+        }
+    }
+
+    function matchesPassportTab(saved) {
+        if (!saved || typeof saved !== 'object' || !saved.tabId) return false;
+        return saved.tabId === getPassportTabId();
+    }
+
     async function savePassportSession() {
         if (_restoringPassportSession) return;
         if (!passImg) {
@@ -218,6 +242,7 @@
             const customH = document.getElementById('passCustomH')?.value || '';
 
             await writeCrossTransferDb(PASSPORT_SESSION_KEY, {
+                tabId: getPassportTabId(),
                 origBlob: origBlob || null,
                 origDataUrlFallback: origBlob ? null : rawUrl,
                 maskBlob: maskBlob || null,
@@ -265,7 +290,7 @@
         if (passImg) return false;
         try {
             const session = await readSavedPassportDb(PASSPORT_SESSION_KEY);
-            if (!session || (!session.origBlob && !session.origDataUrlFallback)) return false;
+            if (!session || (!session.origBlob && !session.origDataUrlFallback) || !matchesPassportTab(session)) return false;
 
             const dataUrl = session.origBlob
                 ? await passBlobToDataUrl(session.origBlob)

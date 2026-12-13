@@ -516,7 +516,10 @@ function smartvleStaticRoutesPlugin(): Plugin {
           null;
       }
 
-      const baseHtml = fs.readFileSync(baseHtmlPath, 'utf-8');
+      const rawBaseHtml = fs.readFileSync(baseHtmlPath, 'utf-8');
+      const baseHtml = rawBaseHtml
+        .replace(/src="\/site-config\.js(?:\?[^"]*)?"/gi, 'src="/site-config.js?v=20261213a"')
+        .replace(/src="\/site-router\.js(?:\?[^"]*)?"/gi, 'src="/site-router.js?v=20261213a"');
       const baseOrigin = 'https://smartvletool.in';
 
       // 3. Emit dedicated static HTML per route with pruned inactive <main> views & route-specific content
