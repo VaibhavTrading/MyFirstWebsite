@@ -490,11 +490,11 @@
     };
 
     const FEATURE_SCRIPTS = {
-        doc: ['/script.js?v=20261119d'],
+        doc: ['/script.js?v=20261212a'],
         editor: [
             '/browser-image-compression.js',
             '/smart-optimizer.js?v=20261118d',
-            '/script.js?v=20261119d',
+            '/script.js?v=20261212a',
             '/editor.js?v=20261119f'
         ],
         passport: ['/passport-maker.js?v=20261118c'],
