@@ -1190,9 +1190,11 @@ function switchMode(mode) {
         if (editorWs) {
             if (docStudioActiveSubTool === 'img2pdf' || docStudioActiveSubTool === 'pdfcompress') {
                 editorWs.classList.add('doc-subtool-hosted');
+                editorWs.setAttribute('data-active-tool', docStudioActiveSubTool);
                 editorWs.style.display = 'flex';
             } else {
                 editorWs.classList.remove('doc-subtool-hosted');
+                editorWs.removeAttribute('data-active-tool');
                 editorWs.style.display = 'none';
             }
         }
@@ -1422,8 +1424,8 @@ function switchMode(mode) {
         if (typeof window.switchTool === 'function' && (typeof window.TOOL === 'undefined' || window.TOOL === 'img2pdf' || window.TOOL === 'pdfcompress')) {
             // Keep Image Editor on image utilities and PDF Watermark when Images to PDF / PDF Optimizer are hosted inside Document Studio
             try {
-                if (typeof TOOL !== 'undefined' && (TOOL === 'img2pdf' || TOOL === 'pdfcompress')) {
-                    window.switchTool('compress', null);
+                if (typeof window.TOOL !== 'undefined' && (window.TOOL === 'img2pdf' || window.TOOL === 'pdfcompress')) {
+                    window.switchTool('compress', null, true);
                 }
             } catch (e) {}
         }
@@ -1434,6 +1436,7 @@ window.switchDocStudioTool = function(subTool, triggerBtn, skipRouteSync = false
     const normalized = (subTool === 'img2pdf' || subTool === 'pdfcompress') ? subTool : 'scanner';
     docStudioActiveSubTool = normalized;
     window._docStudioActiveSubTool = normalized;
+    window._desiredDocSubTool = normalized;
 
     const docSwitchBar = document.getElementById('docStudioToolSwitch');
     if (docSwitchBar) {
@@ -1458,6 +1461,7 @@ window.switchDocStudioTool = function(subTool, triggerBtn, skipRouteSync = false
         }
         if (editorWs) {
             editorWs.classList.remove('doc-subtool-hosted');
+            editorWs.removeAttribute('data-active-tool');
             editorWs.style.display = 'none';
         }
         ensureOpenCvForActiveStudio();
@@ -1467,10 +1471,42 @@ window.switchDocStudioTool = function(subTool, triggerBtn, skipRouteSync = false
         if (enhancerWs) enhancerWs.style.display = 'none';
         if (editorWs) {
             editorWs.classList.add('doc-subtool-hosted');
+            editorWs.setAttribute('data-active-tool', normalized);
             editorWs.style.display = 'flex';
+            editorWs.querySelectorAll('[id^="c-"]').forEach(el => {
+                el.style.display = (el.id === 'c-' + normalized) ? 'block' : 'none';
+            });
+            const i2pStage = document.getElementById('i2pLeftStage');
+            const pdfOptStage = document.getElementById('pdfOptLeftStage');
+            const pdfWmStage = document.getElementById('pdfWmLeftStage');
+            const singlePrev = document.getElementById('editorSinglePreview');
+            const cropPane = document.getElementById('editorCropCanvasPane');
+            const upZone = document.getElementById('editorUploadZone');
+            const actStrip = editorWs.querySelector('.editor-actions-strip');
+            const titleEl = document.getElementById('editorToolTitle');
+            if (i2pStage) i2pStage.style.display = normalized === 'img2pdf' ? 'flex' : 'none';
+            if (pdfOptStage) pdfOptStage.style.display = normalized === 'pdfcompress' ? 'flex' : 'none';
+            if (pdfWmStage) pdfWmStage.style.display = 'none';
+            if (singlePrev) singlePrev.style.display = 'none';
+            if (cropPane) cropPane.style.display = 'none';
+            if (upZone) upZone.style.display = 'none';
+            if (actStrip) actStrip.style.display = 'none';
+            if (titleEl) {
+                titleEl.textContent = normalized === 'img2pdf'
+                    ? 'Batch Images to PDF Compiler'
+                    : 'Organize & Compress PDF Files';
+            }
         }
         if (typeof window.switchTool === 'function') {
             window.switchTool(normalized, null, true);
+        } else if (window.SmartVleLibs && typeof window.SmartVleLibs.ensureFeature === 'function') {
+            window.SmartVleLibs.ensureFeature('editor').then(() => {
+                if (currentMode === 'DOC' && docStudioActiveSubTool === normalized && typeof window.switchTool === 'function') {
+                    window.switchTool(normalized, null, true);
+                }
+            }).catch(err => {
+                console.warn('Doc subtool editor engine load error:', err);
+            });
         }
     }
 

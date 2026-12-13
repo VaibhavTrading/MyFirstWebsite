@@ -591,6 +591,36 @@
         workspace.classList.remove('hidden');
         workspace.style.display = 'block';
 
+        if (routeInfo.mode === 'DOC' && (routeInfo.subTool === 'img2pdf' || routeInfo.subTool === 'pdfcompress')) {
+            window._desiredDocSubTool = routeInfo.subTool;
+            const editorWs = document.getElementById('editor-main-workspace');
+            const enhancerWs = document.getElementById('enhancer-main-workspace');
+            const docSwitchBar = document.getElementById('docStudioToolSwitch');
+            if (docSwitchBar) docSwitchBar.style.display = 'flex';
+            if (enhancerWs) enhancerWs.style.display = 'none';
+            if (editorWs) {
+                editorWs.classList.add('doc-subtool-hosted');
+                editorWs.setAttribute('data-active-tool', routeInfo.subTool);
+                editorWs.style.display = 'flex';
+                editorWs.querySelectorAll('[id^="c-"]').forEach(el => {
+                    el.style.display = (el.id === 'c-' + routeInfo.subTool) ? 'block' : 'none';
+                });
+                const i2pStage = document.getElementById('i2pLeftStage');
+                const pdfOptStage = document.getElementById('pdfOptLeftStage');
+                if (i2pStage) i2pStage.style.display = routeInfo.subTool === 'img2pdf' ? 'flex' : 'none';
+                if (pdfOptStage) pdfOptStage.style.display = routeInfo.subTool === 'pdfcompress' ? 'flex' : 'none';
+            }
+        } else if (routeInfo.mode === 'EDITOR') {
+            window._desiredDocSubTool = null;
+            const editorWs = document.getElementById('editor-main-workspace');
+            if (editorWs) {
+                editorWs.classList.remove('doc-subtool-hosted');
+                editorWs.setAttribute('data-active-tool', routeInfo.editorTool || 'compress');
+            }
+        } else {
+            window._desiredDocSubTool = 'scanner';
+        }
+
         const featureGroup = getRequiredFeatureGroup(routeInfo);
         if (!featureGroup || !window.SmartVleLibs || window.SmartVleLibs.isFeatureLoaded(featureGroup)) {
             applyStudioToolState(routeInfo);

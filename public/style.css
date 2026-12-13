@@ -5153,8 +5153,23 @@ select:focus {
     height: calc(100vh - 108px);
     max-height: calc(100vh - 108px);
 }
-.editor-workspace.doc-subtool-hosted .editor-subnav {
-    display: none;
+.editor-workspace.doc-subtool-hosted .editor-subnav,
+.editor-workspace.doc-subtool-hosted .editor-actions-strip,
+.editor-workspace.doc-subtool-hosted #editorUploadZone,
+.editor-workspace.doc-subtool-hosted #editorSinglePreview,
+.editor-workspace.doc-subtool-hosted #editorCropCanvasPane,
+.editor-workspace.doc-subtool-hosted #pdfWmLeftStage,
+.editor-workspace.doc-subtool-hosted #c-compress,
+.editor-workspace.doc-subtool-hosted #c-resize,
+.editor-workspace.doc-subtool-hosted #c-crop,
+.editor-workspace.doc-subtool-hosted #c-convert,
+.editor-workspace.doc-subtool-hosted #c-brightness,
+.editor-workspace.doc-subtool-hosted #c-pdfwatermark,
+#editor-main-workspace[data-active-tool="img2pdf"] .editor-subnav,
+#editor-main-workspace[data-active-tool="pdfcompress"] .editor-subnav,
+#editor-main-workspace[data-active-tool="img2pdf"] #c-compress,
+#editor-main-workspace[data-active-tool="pdfcompress"] #c-compress {
+    display: none !important;
 }
 .editor-workspace.doc-subtool-hosted .editor-body-grid {
     height: calc(100vh - 118px);

@@ -276,7 +276,28 @@ onEditorDomReady(() => {
     window.ImagePDFEditorDB.init().catch(err => console.warn('Editor DB init error:', err));
 });
 
-let IMG = null, IMG_FILE = null, RESULT = null, FNAME = 'image', TOOL = 'compress', COMPRESSED_RESULT = null;
+function detectInitialEditorTool() {
+    try {
+        if (typeof window === 'undefined' || !window.location) return 'compress';
+        if (window._desiredDocSubTool === 'img2pdf' || window._desiredDocSubTool === 'pdfcompress') {
+            return window._desiredDocSubTool;
+        }
+        const params = new URLSearchParams(window.location.search || '');
+        const rawPath = params.has('p') ? params.get('p') : (window.location.pathname || '/');
+        const p = String(rawPath || '/').split('?')[0].replace(/\/+$/, '') || '/';
+        const t = params.get('tool') || '';
+        if (p === '/image-to-pdf' || (p === '/document-studio' && t === 'img2pdf') || (p === '/image-pdf-editor' && t === 'img2pdf')) return 'img2pdf';
+        if (p === '/pdf-compress' || (p === '/document-studio' && t === 'pdfcompress') || (p === '/image-pdf-editor' && t === 'pdfcompress')) return 'pdfcompress';
+        if (p === '/photo-resize' || t === 'resize') return 'resize';
+        if (p === '/image-crop' || t === 'crop') return 'crop';
+        if (p === '/image-convert' || t === 'convert') return 'convert';
+        if (p === '/image-adjust' || t === 'brightness') return 'brightness';
+        if (p === '/pdf-watermark' || t === 'pdfwatermark' || t === 'watermark') return 'pdfwatermark';
+    } catch (_) {}
+    return 'compress';
+}
+
+let IMG = null, IMG_FILE = null, RESULT = null, FNAME = 'image', TOOL = detectInitialEditorTool(), COMPRESSED_RESULT = null;
 window.TOOL = TOOL;
 const DPI = 96;
 let HISTORY = [], HIST_IDX = -1, liveTimer = null;
@@ -1241,6 +1262,15 @@ function switchTool(id, btn, skipRouteSync = false) {
     }
     TOOL = id;
     window.TOOL = id;
+    const editorWs = document.getElementById('editor-main-workspace');
+    if (editorWs) {
+        editorWs.setAttribute('data-active-tool', id);
+        if (id === 'img2pdf' || id === 'pdfcompress') {
+            editorWs.classList.add('doc-subtool-hosted');
+        } else {
+            editorWs.classList.remove('doc-subtool-hosted');
+        }
+    }
     const allTabs = document.querySelectorAll('.editor-tool-tab');
     allTabs.forEach(b => b.classList.remove('active'));
     if (btn) {
@@ -5605,9 +5635,11 @@ async function saveEditorMainSession() {
 
 async function restoreEditorMainSession() {
     if (!window.ImagePDFEditorDB || IMG) return false;
+    if (['img2pdf', 'pdfcompress', 'pdfwatermark'].includes(TOOL)) return false;
     try {
         const saved = await window.ImagePDFEditorDB.getEditorData(EDITOR_SESSION_KEYS.editor);
         if (!saved || !saved.imgBlob || !matchesEditorTab(saved)) return false;
+        if (['img2pdf', 'pdfcompress', 'pdfwatermark'].includes(TOOL)) return false;
 
         _restoringEditorSession = true;
         _preserveAdjustmentsDuringRestore = true;
