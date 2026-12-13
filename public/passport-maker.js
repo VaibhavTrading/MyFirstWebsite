@@ -562,6 +562,9 @@
         document.querySelectorAll('#btnRestoreBg').forEach(btn => {
             btn.style.display = (passImg && passSubjectMask) ? 'block' : 'none';
         });
+        document.querySelectorAll('#btnPassportDownload, #btnPassportSendTo, #btnPassportPrintSheet').forEach(btn => {
+            btn.disabled = !passImg;
+        });
     }
 
     /**
@@ -641,6 +644,9 @@
             file = input.files[0];
         }
         if (!file) return;
+        if (input && input.files && 'value' in input) {
+            try { input.value = ''; } catch (_) {}
+        }
 
         const rawObjUrl = URL.createObjectURL(file);
         const probeImg = new Image();
@@ -2518,6 +2524,7 @@
 
         document.querySelectorAll('#passportFileInput').forEach(fi => fi.value = '');
         setPassportBgColor('rgb(241, 245, 249)', null);
+        updatePassportInfoCluster();
         setPassportStatus('Ready. Upload a portrait photo in the center workspace to begin.', 'ok');
     }
 

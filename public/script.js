@@ -680,11 +680,25 @@ async function loadStudioFromDB() {
             }
 
             let restoredImages = [];
-            const sourceData = (currentMode === 'ID' && idData && Array.isArray(idData.images) && idData.images.length > 0)
-                ? idData
-                : ((docData && Array.isArray(docData.images) && docData.images.length > 0)
-                    ? docData
-                    : (idData && Array.isArray(idData.images) && idData.images.length > 0 ? idData : null));
+            let sourceData = null;
+            const docHasImages = !!(docData && Array.isArray(docData.images) && docData.images.length > 0);
+            const idHasImages = !!(idData && Array.isArray(idData.images) && idData.images.length > 0);
+            const docUpdated = (docData && typeof docData.updatedAt === 'number') ? docData.updatedAt : 0;
+            const idUpdated = (idData && typeof idData.updatedAt === 'number') ? idData.updatedAt : 0;
+
+            if (currentMode === 'ID') {
+                if (idData && Array.isArray(idData.images)) {
+                    sourceData = (!idHasImages && docHasImages && docUpdated > idUpdated) ? docData : idData;
+                } else if (docHasImages) {
+                    sourceData = docData;
+                }
+            } else {
+                if (docData && Array.isArray(docData.images)) {
+                    sourceData = (!docHasImages && idHasImages && idUpdated > docUpdated) ? idData : docData;
+                } else if (idHasImages) {
+                    sourceData = idData;
+                }
+            }
 
             if (sourceData && Array.isArray(sourceData.images)) {
                 for (const item of sourceData.images) {
@@ -1812,13 +1826,52 @@ function rebuildGalleryStrip() {
 }
 
 function deleteImage(idx) {
-    imageArray.splice(idx, 1);
+    if (idx < 0 || idx >= imageArray.length) return;
+
+    // Cancel any queued transform or delayed save before mutating array state
+    studioSessionToken++;
+    clearTimeout(transformTimer); transformTimer = null;
+    clearTimeout(fullResTransformTimer); fullResTransformTimer = null;
+    clearTimeout(studioDBSaveTimer); studioDBSaveTimer = null;
+    if (liveTransformFrame) {
+        cancelAnimationFrame(liveTransformFrame);
+        liveTransformFrame = null;
+    }
+
+    if (idx !== activeIndex && activeIndex >= 0 && activeIndex < imageArray.length) {
+        saveCurrentActiveImageState();
+    }
+
+    const removed = imageArray.splice(idx, 1)[0];
+    if (removed) {
+        if (removed.processedCanvas) {
+            removed.processedCanvas.width = 1;
+            removed.processedCanvas.height = 1;
+            removed.processedCanvas = null;
+        }
+        removed.element = null;
+    }
+
+    const fileInput = document.getElementById('file-input');
+    if (fileInput) fileInput.value = '';
+
     if (imageArray.length === 0) {
-        activeIndex = -1; 
+        activeIndex = -1;
         tempCurrentCroppedCanvas = null;
+        corners = null;
+        if (typeof docStudioState !== 'undefined') {
+            docStudioState.activeIndex = -1;
+            docStudioState.corners = null;
+            docStudioState.tempCurrentCroppedCanvas = null;
+        }
+        if (typeof idStudioState !== 'undefined') {
+            idStudioState.activeIndex = -1;
+            idStudioState.corners = null;
+            idStudioState.tempCurrentCroppedCanvas = null;
+        }
+
         let cSrc = document.getElementById('canvas-src');
         let cDst = document.getElementById('canvas-dst');
-        let cIdDst = document.getElementById('canvas-id-dst');
         let cHidden = document.getElementById('canvas-hidden');
         if (cSrc) {
             let ctx = cSrc.getContext('2d');
@@ -1847,6 +1900,8 @@ function deleteImage(idx) {
             let badgeDst = document.getElementById('badge-dst-dim');
             if (badgeDst) badgeDst.innerText = "Scanned Output View";
         } else if (currentMode === 'ID') {
+            let badgeSrc = document.getElementById('badge-src-dim');
+            if (badgeSrc) badgeSrc.innerText = "Source Card View";
             drawIDPreviewComposite();
         }
 
@@ -1861,11 +1916,19 @@ function deleteImage(idx) {
         });
         let polygon = document.getElementById('crop-polygon');
         if (polygon) polygon.setAttribute('points', '');
-    } else { 
-        if (activeIndex >= imageArray.length) activeIndex = imageArray.length - 1; 
-        setActiveImage(activeIndex); 
+    } else {
+        let nextIdx = activeIndex;
+        if (idx < activeIndex) {
+            nextIdx = activeIndex - 1;
+        } else if (nextIdx >= imageArray.length) {
+            nextIdx = imageArray.length - 1;
+        }
+        if (nextIdx < 0) nextIdx = 0;
+        // Reset activeIndex temporarily so setActiveImage does not overwrite target item with stale state
+        activeIndex = -1;
+        setActiveImage(nextIdx);
     }
-    rebuildGalleryStrip(); 
+    rebuildGalleryStrip();
     updateButtonStates();
     saveStudioToDB(currentMode);
 }
@@ -3065,9 +3128,14 @@ function rebuildBucketDOM() {
         del.innerHTML = '&times;';
         del.onclick = (e) => { 
             e.stopPropagation(); 
-            bucketPairs.splice(index, 1); 
-            if(activeBucketIdx >= bucketPairs.length) activeBucketIdx = bucketPairs.length - 1; 
-            if(activeBucketIdx !== -1) { 
+            const removedPair = bucketPairs.splice(index, 1)[0];
+            if (removedPair) {
+                if (removedPair.left) { removedPair.left.width = 1; removedPair.left.height = 1; removedPair.left = null; }
+                if (removedPair.right) { removedPair.right.width = 1; removedPair.right.height = 1; removedPair.right = null; }
+            }
+            if (index < activeBucketIdx) activeBucketIdx--;
+            else if (activeBucketIdx >= bucketPairs.length) activeBucketIdx = bucketPairs.length - 1;
+            if (activeBucketIdx !== -1) { 
                 loadBucketPairToWorkspace(activeBucketIdx); 
             } else { 
                 idLeftCanvas = null; 
@@ -4522,6 +4590,15 @@ window.clearActiveDocOrIdWork = function(mode) {
         return;
     }
 
+    studioSessionToken++;
+    clearTimeout(transformTimer); transformTimer = null;
+    clearTimeout(fullResTransformTimer); fullResTransformTimer = null;
+    clearTimeout(studioDBSaveTimer); studioDBSaveTimer = null;
+    if (liveTransformFrame) {
+        cancelAnimationFrame(liveTransformFrame);
+        liveTransformFrame = null;
+    }
+
     tempCurrentCroppedCanvas = null;
     imageArray = [];
     activeIndex = -1;
@@ -4529,11 +4606,17 @@ window.clearActiveDocOrIdWork = function(mode) {
     zoomSrc = 1.0; panSrc = { x: 0, y: 0 }; updateContainerTransform('src');
     zoomDst = 1.0; panDst = { x: 0, y: 0 }; updateContainerTransform('dst');
 
+    if (typeof rebuildGalleryStrip === 'function') rebuildGalleryStrip();
+    if (typeof clearStudioCanvases === 'function') clearStudioCanvases();
+    if (typeof updateButtonStates === 'function') updateButtonStates();
+
     if (m === 'ID') {
         idLeftCanvas = null;
         idRightCanvas = null;
         activeSlot = 'left';
         idStudioState.activeIndex = -1;
+        idStudioState.corners = null;
+        idStudioState.tempCurrentCroppedCanvas = null;
         idStudioState.idLeftCanvas = null;
         idStudioState.idRightCanvas = null;
         drawIDPreviewComposite();
@@ -4542,10 +4625,6 @@ window.clearActiveDocOrIdWork = function(mode) {
         docStudioState.corners = null;
         docStudioState.tempCurrentCroppedCanvas = null;
     }
-
-    if (typeof rebuildGalleryStrip === 'function') rebuildGalleryStrip();
-    if (typeof clearStudioCanvases === 'function') clearStudioCanvases();
-    if (typeof updateButtonStates === 'function') updateButtonStates();
 
     const canvasSrc = document.getElementById('canvas-src');
     const containerSrc = document.getElementById('container-src');

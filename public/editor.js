@@ -1139,18 +1139,24 @@ function resetEditorImage() {
 
 // ═══ DELETE IMAGE AND CLEAR WORKSPACE ═══
 function deleteEditorImage() {
-    if (!IMG) return;
-    
+    clearTimeout(liveTimer);
+    liveTimer = null;
+    if (typeof latestCompressReqId !== 'undefined') latestCompressReqId++;
+    if (typeof latestIncreaseReqId !== 'undefined') latestIncreaseReqId++;
+
     resetCompressBaseImage();
     IMG = null;
     IMG_FILE = null;
     RESULT = null;
-    resetCompressStatsCard();
     FNAME = 'image';
+    CUSTOM_EDITOR_FNAME = '';
     HISTORY = [];
     HIST_IDX = -1;
+    brightnessApplied = false;
+    if (typeof cropDirty !== 'undefined') cropDirty = false;
+    resetCompressStatsCard();
     revokeAllEditorObjectUrls();
-    
+
     const livePreviewImg = document.getElementById('livePreviewImg');
     const origImg = document.getElementById('origImg');
     const cropImgEl = document.getElementById('cropImgEl');
@@ -1161,33 +1167,32 @@ function deleteEditorImage() {
     const resetImgBtn = document.getElementById('resetImgBtn');
     const deleteImgBtn = document.getElementById('deleteImgBtn');
     const fileInput = document.getElementById('editorFileInput');
-    
+    const resInfo = document.getElementById('resInfo');
+    const dlBtn = document.getElementById('btnEditorDownload');
+    const sendBtn = document.getElementById('btnEditorSendTo');
+
     if (fileInput) fileInput.value = '';
     if (livePreviewImg) {
-        livePreviewImg.src = '';
+        livePreviewImg.removeAttribute('src');
         livePreviewImg.style.filter = 'none';
         livePreviewImg.style.transform = '';
     }
-    if (origImg) origImg.src = '';
-    if (cropImgEl) cropImgEl.src = '';
-    
-    const hiddenCanvas = document.getElementById('canvas-hidden');
-    if (hiddenCanvas) {
-        const ctx = hiddenCanvas.getContext('2d');
-        if (ctx) ctx.clearRect(0, 0, hiddenCanvas.width, hiddenCanvas.height);
-        hiddenCanvas.width = 0;
-        hiddenCanvas.height = 0;
-    }
-    
+    if (origImg) origImg.removeAttribute('src');
+    if (cropImgEl) cropImgEl.removeAttribute('src');
+    if (resInfo) resInfo.textContent = 'Upload an image to start editing';
+
     if (singlePreview) singlePreview.style.display = 'none';
     if (cropCanvasPane) cropCanvasPane.style.display = 'none';
     if (uploadZone) uploadZone.style.display = 'flex';
-    
+
     if (changeImgBtn) changeImgBtn.style.display = 'none';
     if (resetImgBtn) resetImgBtn.style.display = 'none';
     if (deleteImgBtn) deleteImgBtn.style.display = 'none';
-    
+    if (dlBtn) dlBtn.disabled = true;
+    if (sendBtn) sendBtn.disabled = true;
+
     updateURBtns();
+    updateEditorFilenameUI(true);
     updateImageInfoBar(null, null, '', null);
     if (window.ImagePDFEditorDB && typeof window.ImagePDFEditorDB.deleteEditorData === 'function') {
         window.ImagePDFEditorDB.deleteEditorData(EDITOR_SESSION_KEYS.editor);
@@ -1284,6 +1289,10 @@ function switchTool(id, btn, skipRouteSync = false) {
     if (deleteImgBtn) {
         deleteImgBtn.style.display = (IMG && !isStandalone) ? '' : 'none';
     }
+    const dlBtn = document.getElementById('btnEditorDownload');
+    const sendBtn = document.getElementById('btnEditorSendTo');
+    if (dlBtn) dlBtn.disabled = !IMG;
+    if (sendBtn) sendBtn.disabled = !IMG;
     if (bottomActionStrip) {
         bottomActionStrip.style.display = isStandalone ? 'none' : '';
     }
@@ -1507,6 +1516,10 @@ function loadEditorImg(input) {
             if (changeImgBtn) changeImgBtn.style.display = '';
             if (resetImgBtn) resetImgBtn.style.display = '';
             if (deleteImgBtn) deleteImgBtn.style.display = '';
+            const dlBtn = document.getElementById('btnEditorDownload');
+            const sendBtn = document.getElementById('btnEditorSendTo');
+            if (dlBtn) dlBtn.disabled = false;
+            if (sendBtn) sendBtn.disabled = false;
 
             if (window.MonuSessionManager && window.MonuSessionManager.setProcessingLocation) {
                 window.MonuSessionManager.setProcessingLocation('COMPLETED_BROWSER');
@@ -3614,10 +3627,23 @@ function moveImg2Pdf(idx, dir) {
 }
 
 function removeImg2Pdf(i) {
+    if (i < 0 || i >= img2pdfFiles.length) return;
     const item = img2pdfFiles[i];
     if (item && item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     img2pdfFiles.splice(i, 1);
-    if (i2pActiveIdx >= img2pdfFiles.length) i2pActiveIdx = Math.max(0, img2pdfFiles.length - 1);
+    if (i < i2pActiveIdx) {
+        i2pActiveIdx--;
+    } else if (i2pActiveIdx >= img2pdfFiles.length) {
+        i2pActiveIdx = Math.max(0, img2pdfFiles.length - 1);
+    }
+    if (img2pdfFiles.length === 0) {
+        const fileInput = document.getElementById('i2pFileInput');
+        if (fileInput) fileInput.value = '';
+        const activePreview = document.getElementById('i2pActivePreview');
+        if (activePreview) activePreview.removeAttribute('src');
+        const statsEl = document.getElementById('i2pStats');
+        if (statsEl) statsEl.style.display = 'none';
+    }
     renderImg2PdfList();
     if (img2pdfFiles.length) {
         scheduleEditorSessionSave('img2pdf', 200);
@@ -3633,7 +3659,7 @@ function clearImg2Pdf() {
     const fileInput = document.getElementById('i2pFileInput');
     if (fileInput) fileInput.value = '';
     const activePreview = document.getElementById('i2pActivePreview');
-    if (activePreview) activePreview.src = '';
+    if (activePreview) activePreview.removeAttribute('src');
     const statsEl = document.getElementById('i2pStats');
     if (statsEl) statsEl.style.display = 'none';
     renderImg2PdfList();
@@ -4197,14 +4223,33 @@ function movePdfOptPage(idx, dir) {
 }
 
 function removePdfOptPage(i) {
+    if (i < 0 || i >= pdfOptPages.length) return;
     pdfOptPages.splice(i, 1);
-    if (pdfOptActiveIdx >= pdfOptPages.length) pdfOptActiveIdx = Math.max(0, pdfOptPages.length - 1);
+    if (i < pdfOptActiveIdx) {
+        pdfOptActiveIdx--;
+    } else if (pdfOptActiveIdx >= pdfOptPages.length) {
+        pdfOptActiveIdx = Math.max(0, pdfOptPages.length - 1);
+    }
+    if (pdfOptPages.length === 0) {
+        PDF_TOTAL_ORIG_BYTES = 0;
+        PDF_RESULT = null;
+        _pdfOptSourceBlobs.clear();
+        const fileInput = document.getElementById('pdfFileInput');
+        if (fileInput) fileInput.value = '';
+        const activeImg = document.getElementById('pdfOptActiveImg');
+        if (activeImg) activeImg.removeAttribute('src');
+        const resCard = document.getElementById('pdfResultCard');
+        if (resCard) resCard.style.display = 'none';
+        const dlBtn = document.getElementById('pdfDownloadBtn');
+        if (dlBtn) dlBtn.style.display = 'none';
+        const estBar = document.getElementById('pdfEstimateBar');
+        if (estBar) estBar.style.display = 'none';
+    }
     renderPdfOptPages();
     updatePdfEstimate();
     if (pdfOptPages.length) {
         scheduleEditorSessionSave('pdfopt', 200);
     } else {
-        _pdfOptSourceBlobs.clear();
         if (window.ImagePDFEditorDB && typeof window.ImagePDFEditorDB.deleteEditorData === 'function') {
             window.ImagePDFEditorDB.deleteEditorData(EDITOR_SESSION_KEYS.pdfopt);
         }
@@ -4214,12 +4259,13 @@ function removePdfOptPage(i) {
 function clearPdfOptPages() {
     pdfOptPages = [];
     pdfOptActiveIdx = 0;
+    PDF_TOTAL_ORIG_BYTES = 0;
     PDF_RESULT = null;
     _pdfOptSourceBlobs.clear();
     const fileInput = document.getElementById('pdfFileInput');
     if (fileInput) fileInput.value = '';
     const activeImg = document.getElementById('pdfOptActiveImg');
-    if (activeImg) activeImg.src = '';
+    if (activeImg) activeImg.removeAttribute('src');
     const resCard = document.getElementById('pdfResultCard');
     if (resCard) resCard.style.display = 'none';
     const dlBtn = document.getElementById('pdfDownloadBtn');
@@ -4703,7 +4749,7 @@ function clearPdfWatermarkLogo() {
     const logoName = document.getElementById('pdfWmLogoName');
     if (imgInput) imgInput.value = '';
     if (logoBar) logoBar.style.display = 'none';
-    if (imgThumb) imgThumb.src = '';
+    if (imgThumb) imgThumb.removeAttribute('src');
     if (logoName) logoName.textContent = 'Logo Ready';
     pdfWmState.imgFileBytes = null;
     pdfWmState.imgFileType = null;
@@ -4793,6 +4839,9 @@ window.changePdfWatermarkPage = changePdfWatermarkPage;
 function loadPdfWatermarkLogo(input) {
     const file = input && input.files ? input.files[0] : null;
     if (!file) return;
+    if (input && input.files && 'value' in input) {
+        try { input.value = ''; } catch (_) {}
+    }
     if (!file.type.startsWith('image/') && !file.name.match(/\.(png|jpe?g|webp|bmp|gif|svg)$/i)) {
         showEditorStatus('⚠️ Please select a valid image file for watermark logo.', 'err');
         return;
