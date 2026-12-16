@@ -171,6 +171,19 @@ function updateContainerTransform(type) {
     let zoom = type === 'src' ? zoomSrc : zoomDst;
     let pan = type === 'src' ? panSrc : panDst;
     if (container) {
+        let vp = document.getElementById(`viewport-${type}`);
+        if (vp) {
+            let vw = vp.clientWidth || 500;
+            let vh = vp.clientHeight || 500;
+            let cw = container.offsetWidth || 400;
+            let ch = container.offsetHeight || 400;
+            let effW = cw * zoom;
+            let effH = ch * zoom;
+            let maxPanX = Math.max(0, (effW + vw) / 2 - 80);
+            let maxPanY = Math.max(0, (effH + vh) / 2 - 80);
+            pan.x = Math.max(-maxPanX, Math.min(maxPanX, pan.x));
+            pan.y = Math.max(-maxPanY, Math.min(maxPanY, pan.y));
+        }
         container.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
         container.style.transformOrigin = 'center center';
     }
