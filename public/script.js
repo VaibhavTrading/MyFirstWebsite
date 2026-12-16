@@ -187,8 +187,8 @@ function initViewportPanAndZoom() {
         let basePanX = 0, basePanY = 0;
 
         vp.addEventListener('wheel', function(e) {
-            if (type === 'src' && (!window.imageArray || window.imageArray.length === 0)) return;
-            if (type === 'dst' && !document.getElementById('canvas-dst')) return;
+            if (type === 'src' && (!imageArray || imageArray.length === 0)) return;
+            if (type === 'dst' && !document.getElementById('canvas-dst') && !document.getElementById('canvas-id-dst')) return;
             e.preventDefault();
             let factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
             if (type === 'src') {
@@ -2639,12 +2639,7 @@ let dragStartMouse = { x: 0, y: 0 };
         let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
         let newX = Math.max(0, Math.min(dragStartCorner.x + dx, displayW)); 
         let newY = Math.max(0, Math.min(dragStartCorner.y + dy, displayH)); 
-        const prevCorner = corners[activeHandle];
         corners[activeHandle] = { x: newX, y: newY }; 
-        if (!isValidCornerQuad(corners)) {
-            corners[activeHandle] = prevCorner;
-            return;
-        }
         updatePointerDOM(); 
         if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
         if (tempCurrentCroppedCanvas) tempCurrentCroppedCanvas._isPlaceholder = true;
@@ -2653,10 +2648,19 @@ let dragStartMouse = { x: 0, y: 0 };
     };
     
     const end = () => { 
-        if(activeHandle) { 
-            let el = document.getElementById('pt-' + activeHandle);
+        ['tl', 'tr', 'br', 'bl'].forEach(pt => {
+            let el = document.getElementById('pt-' + pt);
             if (el) el.classList.remove('active');
+        });
+        if(activeHandle) { 
             activeHandle = null; 
+            if (!isValidCornerQuad(corners)) {
+                let canvasSrc = document.getElementById('canvas-src');
+                let displayW = canvasSrc ? (parseFloat(canvasSrc.style.width) || canvasSrc.width) : 400;
+                let displayH = canvasSrc ? (parseFloat(canvasSrc.style.height) || canvasSrc.height) : 400;
+                initPointersStandard(displayW, displayH);
+                updatePointerDOM();
+            }
             if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
             studioSessionToken++;
             if(activeIndex !== -1) scheduleLiveTransform(25, { isLive: false }); 
@@ -2668,6 +2672,10 @@ let dragStartMouse = { x: 0, y: 0 };
     window.addEventListener('touchmove', move, {passive: false}); 
     window.addEventListener('mouseup', end); 
     window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
 })();
 
 function rotateActiveImage() { 

@@ -669,11 +669,7 @@
             ? window.MonuRouter.canGoBack()
             : (window.history && window.history.length > 1);
 
-        addMenuItem(menu, {
-            icon: '🏠',
-            label: 'Home',
-            onClick: () => navigateApp('/')
-        });
+
         addMenuItem(menu, {
             icon: '⬅️',
             label: 'Go Back',
@@ -715,38 +711,7 @@
 
         addSeparator(menu);
 
-        // ─── Share & Copy Website URL ───
-        addMenuItem(menu, {
-            icon: '📤',
-            label: 'Share Website',
-            onClick: async () => {
-                const shareData = {
-                    title: document.title || 'SMART VLE TOOL',
-                    text: 'Free-to-use browser-based document scanner, ID card printer & image editor tools on SmartVLETool.in',
-                    url: window.location.href
-                };
-                if (navigator.share) {
-                    try {
-                        await navigator.share(shareData);
-                        return;
-                    } catch (err) {
-                        if (err && err.name === 'AbortError') return;
-                    }
-                }
-                const ok = await copyTextSafe(window.location.href);
-                showToast(ok ? 'Website link copied for sharing!' : 'Could not copy website link.');
-            }
-        });
-        addMenuItem(menu, {
-            icon: '📋',
-            label: 'Copy Website Link',
-            onClick: async () => {
-                const ok = await copyTextSafe(window.location.href);
-                showToast(ok ? 'Website link copied to clipboard!' : 'Could not copy link.');
-            }
-        });
 
-        addSeparator(menu);
 
         // ─── Tool State & Storage Safety ───
         const pageInfo = getActivePageInfo();
@@ -797,13 +762,7 @@
             onClick: () => openClearSavedDataDialog()
         });
 
-        addSeparator(menu);
 
-        addMenuItem(menu, {
-            icon: '✉️',
-            label: 'Contact Us',
-            onClick: () => navigateApp('/contact-us')
-        });
 
         // Position menu and clamp safely within viewport
         menu.style.left = '0px';
