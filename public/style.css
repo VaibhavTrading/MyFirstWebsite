@@ -2797,6 +2797,13 @@ input[type="range"].color-balance-range::-moz-range-thumb {
     }
 }
 
+.side-partner-ad {
+    width: 160px;
+    margin-bottom: 12px;
+    text-align: center;
+    overflow: hidden;
+}
+
 /* Tool Dedicated Page Hero */
 .tool-hero {
     background: linear-gradient(180deg, #faf5ff 0%, #ffffff 100%);

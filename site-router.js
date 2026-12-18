@@ -706,6 +706,18 @@
                         }
                     }
                 });
+                const pendingSideAds = scope.querySelectorAll('[data-side-ad-slot]:not([data-side-ad-loaded])');
+                pendingSideAds.forEach(slot => {
+                    if (slot.closest('.hidden, .page-view.hidden')) return;
+                    if (slot.offsetParent === null) return;
+                    slot.setAttribute('data-side-ad-loaded', '1');
+                    const s = document.createElement('script');
+                    s.settings = {};
+                    s.src = '//shameful-farm.com/brX/V_sId.Gnl/0QY/W/cD/Pe/mc9/u/ZSUXlZk/PkTtc-3/NYDBckx/MvDvEJt/NszwcZ0vNrzeEKw/N/Qk';
+                    s.async = true;
+                    s.referrerPolicy = 'no-referrer-when-downgrade';
+                    slot.appendChild(s);
+                });
             } catch (adErr) {
                 console.warn('AdSense init skipped:', adErr);
             }
