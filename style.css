@@ -2765,9 +2765,9 @@ input[type="range"].color-balance-range::-moz-range-thumb {
 .tool-page-layout-wrapper {
     display: flex;
     justify-content: center;
-    gap: 24px;
+    gap: 20px;
     width: 100%;
-    max-width: 1680px;
+    max-width: 1920px;
     margin: 0 auto;
     padding: 0 16px;
     box-sizing: border-box;
@@ -2782,7 +2782,7 @@ input[type="range"].color-balance-range::-moz-range-thumb {
 }
 
 .side-ad-space {
-    width: 160px;
+    width: 300px;
     flex-shrink: 0;
     display: none;
 }
@@ -2797,11 +2797,27 @@ input[type="range"].color-balance-range::-moz-range-thumb {
     }
 }
 
+@media (min-width: 1200px) and (max-width: 1460px) {
+    .tool-page-layout-wrapper {
+        gap: 12px;
+        padding: 0 10px;
+    }
+    .tool-embed-wrapper .app-grid {
+        grid-template-columns: 228px minmax(0, 1fr);
+    }
+}
+
 .side-partner-ad {
-    width: 160px;
-    margin-bottom: 12px;
+    width: 300px;
+    min-height: 250px;
+    margin: 0 auto 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
     text-align: center;
     overflow: hidden;
+    box-sizing: border-box;
 }
 
 /* Tool Dedicated Page Hero */
