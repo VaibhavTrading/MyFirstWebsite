@@ -706,14 +706,21 @@
                         }
                     }
                 });
+                const SIDE_AD_URLS = {
+                    left: '//shameful-farm.com/boX.VTsMdNG/l/0wYqW/cP/_egmu9YuTZzU/lfk/P_TOca3INpDHcwxUMxD/Ejt/NGzIc/0/NizWEpwbNaQo',
+                    right: '//shameful-farm.com/bKXqVpsOd.G/lr0QYfWtcn/Oeumz9MuqZfUclDk/PMTfcX3-NVDKgUwMM/DEEVt/N/zgcX0/OMDaAgwfNSQn'
+                };
                 const pendingSideAds = scope.querySelectorAll('[data-side-ad-slot]:not([data-side-ad-loaded])');
                 pendingSideAds.forEach(slot => {
                     if (slot.closest('.hidden, .page-view.hidden')) return;
                     if (slot.offsetParent === null) return;
+                    const side = slot.getAttribute('data-side-ad-slot');
+                    const src = SIDE_AD_URLS[side];
+                    if (!src) return;
                     slot.setAttribute('data-side-ad-loaded', '1');
                     const s = document.createElement('script');
                     s.settings = {};
-                    s.src = '//shameful-farm.com/brX/V_sId.Gnl/0QY/W/cD/Pe/mc9/u/ZSUXlZk/PkTtc-3/NYDBckx/MvDvEJt/NszwcZ0vNrzeEKw/N/Qk';
+                    s.src = src;
                     s.async = true;
                     s.referrerPolicy = 'no-referrer-when-downgrade';
                     slot.appendChild(s);
