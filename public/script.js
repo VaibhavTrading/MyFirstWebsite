@@ -201,9 +201,15 @@ function initViewportPanAndZoom() {
 
         vp.addEventListener('wheel', function(e) {
             if (type === 'src' && (!imageArray || imageArray.length === 0)) return;
-            if (type === 'dst' && !document.getElementById('canvas-dst') && !document.getElementById('canvas-id-dst')) return;
+            if (type === 'dst') {
+                const cd = document.getElementById('canvas-dst');
+                const cid = document.getElementById('canvas-id-dst');
+                const hasDst = (currentMode === 'ID') ? (cid && cid.style.display !== 'none') : (cd && cd.style.display !== 'none');
+                if (!hasDst) return;
+            }
             e.preventDefault();
-            let factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+            const normDelta = Math.max(-180, Math.min(180, e.deltaY));
+            const factor = Math.exp(-normDelta * 0.0015);
             if (type === 'src') {
                 zoomSrc = Math.max(0.2, Math.min(10.0, zoomSrc * factor));
                 updateContainerTransform('src');
@@ -218,7 +224,8 @@ function initViewportPanAndZoom() {
         }, { passive: false });
 
         vp.addEventListener('mousedown', function(e) {
-            if (e.target.classList.contains('corner-handle')) return;
+            if (e.button !== 0 || activeHandle) return;
+            if (e.target && (e.target.classList.contains('corner-handle') || (e.target.closest && e.target.closest('.corner-handle')))) return;
             if (type === 'src' && imageArray.length === 0) return;
             isPanning = true;
             startX = e.clientX;
@@ -231,6 +238,11 @@ function initViewportPanAndZoom() {
 
         window.addEventListener('mousemove', function(e) {
             if (!isPanning) return;
+            if (typeof e.buttons === 'number' && e.buttons === 0) {
+                isPanning = false;
+                vp.classList.remove('panning');
+                return;
+            }
             let dx = e.clientX - startX;
             let dy = e.clientY - startY;
             if (type === 'src') {
@@ -244,15 +256,18 @@ function initViewportPanAndZoom() {
             }
         });
 
-        window.addEventListener('mouseup', function(e) {
+        const stopPan = function() {
             if (isPanning) {
                 isPanning = false;
                 vp.classList.remove('panning');
             }
-        });
+        };
+        window.addEventListener('mouseup', stopPan);
+        window.addEventListener('blur', stopPan);
 
         vp.addEventListener('touchstart', function(e) {
-            if (e.target.classList.contains('corner-handle')) return;
+            if (activeHandle) return;
+            if (e.target && (e.target.classList.contains('corner-handle') || (e.target.closest && e.target.closest('.corner-handle')))) return;
             if (e.touches.length === 1) {
                 isPanning = true;
                 startX = e.touches[0].clientX;
@@ -277,9 +292,8 @@ function initViewportPanAndZoom() {
             }
         }, { passive: true });
 
-        window.addEventListener('touchend', function() {
-            isPanning = false;
-        });
+        window.addEventListener('touchend', stopPan);
+        window.addEventListener('touchcancel', stopPan);
     });
 
     // ID Card Studio: Click on canvas-id-dst to select/highlight a specific slot
@@ -2567,43 +2581,46 @@ function initPointersStandard(w, h) {
     };
 }
 
-function clampCornersToCanvas(w, h) {
-    let pts = ['tl', 'tr', 'br', 'bl']; 
-    let invalid = !corners || pts.some(pt => !corners[pt] || !isFinite(corners[pt].x) || !isFinite(corners[pt].y)) || !isValidCornerQuad(corners);
-    if (invalid) { 
-        initPointersStandard(w, h); 
-        return; 
+function clampCornersToCanvas(w, h, opts) {
+    let pts = ['tl', 'tr', 'br', 'bl'];
+    let missing = !corners || pts.some(pt => !corners[pt] || !isFinite(corners[pt].x) || !isFinite(corners[pt].y));
+    if (missing || (!(opts && opts.skipValidityReset) && !isValidCornerQuad(corners))) {
+        initPointersStandard(w, h);
+        return;
     }
-    pts.forEach(pt => { 
-        corners[pt].x = Math.max(0, Math.min(corners[pt].x, w)); 
-        corners[pt].y = Math.max(0, Math.min(corners[pt].y, h)); 
+    pts.forEach(pt => {
+        corners[pt].x = Math.max(0, Math.min(corners[pt].x, w));
+        corners[pt].y = Math.max(0, Math.min(corners[pt].y, h));
     });
 }
 
-function updatePointerDOM() {
-    let canvasSrc = document.getElementById('canvas-src'); 
+function updatePointerDOM(opts) {
+    let canvasSrc = document.getElementById('canvas-src');
     if (!canvasSrc) return;
     let displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
     let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
     if (displayW && displayH) {
-        clampCornersToCanvas(displayW, displayH);
+        clampCornersToCanvas(displayW, displayH, opts);
     }
-    if (!corners || !isValidCornerQuad(corners)) {
+    if (!corners || (!(opts && opts.skipValidityReset) && !isValidCornerQuad(corners))) {
         initPointersStandard(displayW || 400, displayH || 400);
     }
-    ['tl', 'tr', 'br', 'bl'].forEach(pt => { 
-        let el = document.getElementById('pt-' + pt); 
+    ['tl', 'tr', 'br', 'bl'].forEach(pt => {
+        let el = document.getElementById('pt-' + pt);
         if (el && corners[pt]) {
-            el.style.left = corners[pt].x + 'px'; 
-            el.style.top = corners[pt].y + 'px'; 
-            el.style.display = 'block'; 
+            el.style.left = corners[pt].x + 'px';
+            el.style.top = corners[pt].y + 'px';
+            el.style.display = 'block';
+            if (el.dataset.dragBound !== '1' && typeof initDragEvents === 'function') {
+                initDragEvents();
+            }
         }
     });
     let polygon = document.getElementById('crop-polygon');
     if (polygon && corners && corners.tl && corners.tr && corners.br && corners.bl) {
         polygon.setAttribute('points', `${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`);
     }
-    if(imageArray[activeIndex]) {
+    if (imageArray[activeIndex]) {
         if (displayW > 0 && displayH > 0 && corners && isValidCornerQuad(corners)) {
             imageArray[activeIndex].corners = {
                 tl: { x: corners.tl.x / displayW, y: corners.tl.y / displayH },
@@ -2616,80 +2633,182 @@ function updatePointerDOM() {
     }
 }
 
-// Dragging corner handles with precision offsets and zoom compensation
+// Dragging corner handles with precision offsets, zoom compensation & boundary sliding
 let dragStartCorner = { x: 0, y: 0 };
 let dragStartMouse = { x: 0, y: 0 };
+let dragLastValidCorner = { x: 0, y: 0 };
+let activeDragPointerId = null;
 
-(function initDragEvents() {
-    ['pt-tl', 'pt-tr', 'pt-br', 'pt-bl'].forEach(id => {
-        let el = document.getElementById(id); 
-        if (!el) return;
-        const start = (e) => { 
-            e.preventDefault(); 
-            e.stopPropagation();
-            activeHandle = id.replace('pt-', ''); 
-            el.classList.add('active');
-            let clientX = e.touches ? e.touches[0].clientX : e.clientX; 
-            let clientY = e.touches ? e.touches[0].clientY : e.clientY;
-            dragStartMouse = { x: clientX, y: clientY };
-            dragStartCorner = { x: corners[activeHandle].x, y: corners[activeHandle].y };
+function resolveValidCornerMove(handleKey, targetX, targetY, prevCorner) {
+    const testQuad = (px, py) => {
+        const cand = {
+            tl: corners.tl,
+            tr: corners.tr,
+            br: corners.br,
+            bl: corners.bl
         };
-        el.addEventListener('mousedown', start); 
-        el.addEventListener('touchstart', start, {passive: false});
-    });
-    
-    const move = (e) => {
-        if (!activeHandle) return;
-        let canvasSrc = document.getElementById('canvas-src');
-        if (!canvasSrc) return;
-        let clientX = e.touches ? e.touches[0].clientX : e.clientX; 
-        let clientY = e.touches ? e.touches[0].clientY : e.clientY;
-        let currentZoom = (typeof zoomSrc === 'number' && zoomSrc > 0) ? zoomSrc : 1.0;
-        let dx = (clientX - dragStartMouse.x) / currentZoom;
-        let dy = (clientY - dragStartMouse.y) / currentZoom;
-        
-        let displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
-        let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
-        let newX = Math.max(0, Math.min(dragStartCorner.x + dx, displayW)); 
-        let newY = Math.max(0, Math.min(dragStartCorner.y + dy, displayH)); 
-        corners[activeHandle] = { x: newX, y: newY }; 
-        updatePointerDOM(); 
-        if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
-        if (tempCurrentCroppedCanvas) tempCurrentCroppedCanvas._isPlaceholder = true;
-        studioSessionToken++;
-        scheduleLiveTransform(55, { isLive: true });
+        cand[handleKey] = { x: px, y: py };
+        return isValidCornerQuad(cand);
     };
-    
-    const end = () => { 
+
+    if (testQuad(targetX, targetY)) {
+        return { x: targetX, y: targetY };
+    }
+    // Slide smoothly along X or Y boundary instead of locking or resetting other corners
+    if (testQuad(targetX, prevCorner.y)) {
+        return { x: targetX, y: prevCorner.y };
+    }
+    if (testQuad(prevCorner.x, targetY)) {
+        return { x: prevCorner.x, y: targetY };
+    }
+    // Binary search toward target along vector from prevCorner
+    let lo = 0, hi = 1, bestX = prevCorner.x, bestY = prevCorner.y;
+    for (let step = 0; step < 8; step++) {
+        const mid = (lo + hi) * 0.5;
+        const cx = prevCorner.x + (targetX - prevCorner.x) * mid;
+        const cy = prevCorner.y + (targetY - prevCorner.y) * mid;
+        if (testQuad(cx, cy)) {
+            bestX = cx;
+            bestY = cy;
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return { x: bestX, y: bestY };
+}
+
+let _dragWindowEventsBound = false;
+function initDragEvents() {
+    const clearHandleClasses = () => {
         ['tl', 'tr', 'br', 'bl'].forEach(pt => {
             let el = document.getElementById('pt-' + pt);
             if (el) el.classList.remove('active');
         });
-        if(activeHandle) { 
-            activeHandle = null; 
+    };
+
+    const getEffectiveZoom = (canvasSrc) => {
+        if (canvasSrc) {
+            const displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
+            const rect = canvasSrc.getBoundingClientRect();
+            if (rect && rect.width > 10 && displayW > 10) {
+                return rect.width / displayW;
+            }
+        }
+        return (typeof zoomSrc === 'number' && zoomSrc > 0) ? zoomSrc : 1.0;
+    };
+
+    const end = (e) => {
+        if (e && activeDragPointerId !== null && typeof e.pointerId === 'number' && e.pointerId !== activeDragPointerId) {
+            return;
+        }
+        clearHandleClasses();
+        if (activeHandle) {
+            const finishedHandleEl = document.getElementById('pt-' + activeHandle);
+            if (finishedHandleEl && activeDragPointerId !== null && typeof finishedHandleEl.releasePointerCapture === 'function') {
+                try { finishedHandleEl.releasePointerCapture(activeDragPointerId); } catch (_) {}
+            }
+            activeHandle = null;
+            activeDragPointerId = null;
             if (!isValidCornerQuad(corners)) {
                 let canvasSrc = document.getElementById('canvas-src');
                 let displayW = canvasSrc ? (parseFloat(canvasSrc.style.width) || canvasSrc.width) : 400;
                 let displayH = canvasSrc ? (parseFloat(canvasSrc.style.height) || canvasSrc.height) : 400;
                 initPointersStandard(displayW, displayH);
-                updatePointerDOM();
             }
+            updatePointerDOM();
             if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
             studioSessionToken++;
-            if(activeIndex !== -1) scheduleLiveTransform(25, { isLive: false }); 
+            if (activeIndex !== -1) scheduleLiveTransform(25, { isLive: false });
             scheduleStudioDBSave(1000);
-        } 
+        } else {
+            activeDragPointerId = null;
+        }
     };
-    
-    window.addEventListener('mousemove', move); 
-    window.addEventListener('touchmove', move, {passive: false}); 
-    window.addEventListener('mouseup', end); 
-    window.addEventListener('touchend', end);
-    window.addEventListener('touchcancel', end);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
-    window.addEventListener('blur', end);
-})();
+
+    const move = (e) => {
+        if (!activeHandle) return;
+        if (e && typeof e.pointerId === 'number' && activeDragPointerId !== null && e.pointerId !== activeDragPointerId) return;
+        if (!e.touches && e.pointerType !== 'touch' && typeof e.buttons === 'number' && e.buttons === 0) {
+            end();
+            return;
+        }
+        let canvasSrc = document.getElementById('canvas-src');
+        if (!canvasSrc) return;
+        let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        let clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        if (!isFinite(clientX) || !isFinite(clientY)) return;
+        let currentZoom = getEffectiveZoom(canvasSrc);
+        let dx = (clientX - dragStartMouse.x) / currentZoom;
+        let dy = (clientY - dragStartMouse.y) / currentZoom;
+
+        let displayW = parseFloat(canvasSrc.style.width) || canvasSrc.width;
+        let displayH = parseFloat(canvasSrc.style.height) || canvasSrc.height;
+        let targetX = Math.max(0, Math.min(dragStartCorner.x + dx, displayW));
+        let targetY = Math.max(0, Math.min(dragStartCorner.y + dy, displayH));
+
+        const nextCorner = resolveValidCornerMove(activeHandle, targetX, targetY, dragLastValidCorner);
+        corners[activeHandle] = nextCorner;
+        dragLastValidCorner = { x: nextCorner.x, y: nextCorner.y };
+
+        updatePointerDOM({ skipValidityReset: true });
+        if (activeIndex !== -1 && imageArray[activeIndex]) imageArray[activeIndex].processedCanvas = null;
+        if (tempCurrentCroppedCanvas) tempCurrentCroppedCanvas._isPlaceholder = true;
+        studioSessionToken++;
+        scheduleLiveTransform(55, { isLive: true });
+    };
+
+    ['pt-tl', 'pt-tr', 'pt-br', 'pt-bl'].forEach(id => {
+        let el = document.getElementById(id);
+        if (!el || el.dataset.dragBound === '1') return;
+        el.dataset.dragBound = '1';
+        const start = (e) => {
+            if (typeof e.button === 'number' && e.button !== 0 && !e.touches) return;
+            e.preventDefault();
+            e.stopPropagation();
+            clearHandleClasses();
+            activeHandle = id.replace('pt-', '');
+            el.classList.add('active');
+            let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            let clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            dragStartMouse = { x: clientX, y: clientY };
+            dragStartCorner = { x: corners[activeHandle].x, y: corners[activeHandle].y };
+            dragLastValidCorner = { x: corners[activeHandle].x, y: corners[activeHandle].y };
+            if (typeof e.pointerId === 'number' && typeof el.setPointerCapture === 'function') {
+                activeDragPointerId = e.pointerId;
+                try { el.setPointerCapture(e.pointerId); } catch (_) {}
+            } else {
+                activeDragPointerId = null;
+            }
+        };
+        if (window.PointerEvent) {
+            el.addEventListener('pointerdown', start);
+            el.addEventListener('pointermove', move);
+            el.addEventListener('pointerup', end);
+            el.addEventListener('pointercancel', end);
+        } else {
+            el.addEventListener('mousedown', start);
+            el.addEventListener('touchstart', start, { passive: false });
+        }
+    });
+
+    if (!_dragWindowEventsBound) {
+        _dragWindowEventsBound = true;
+        if (window.PointerEvent) {
+            window.addEventListener('pointermove', move);
+            window.addEventListener('pointerup', end);
+            window.addEventListener('pointercancel', end);
+        } else {
+            window.addEventListener('mousemove', move);
+            window.addEventListener('touchmove', move, { passive: false });
+            window.addEventListener('mouseup', end);
+            window.addEventListener('touchend', end);
+            window.addEventListener('touchcancel', end);
+        }
+        window.addEventListener('blur', () => end());
+    }
+}
+onDomReady(initDragEvents);
 
 function rotateActiveImage() { 
     if(activeIndex === -1) return; 
@@ -3754,8 +3873,6 @@ function drawIDPreviewComposite() {
     canvasDst.style.width = displayW + 'px';
     canvasDst.style.height = displayH + 'px';
 
-    zoomDst = 1.0;
-    panDst = { x: 0, y: 0 };
     updateContainerTransform('dst');
 
     let ctx = canvasDst.getContext('2d');
