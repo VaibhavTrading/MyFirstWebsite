@@ -15,8 +15,8 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: 80px; }
-html, body { min-height: 100vh; margin: 0; padding: 0; overflow-x: clip; }
+html { scroll-behavior: smooth; scroll-padding-top: 80px; overflow-x: clip; }
+body { min-height: 100vh; margin: 0; padding: 0; }
 @font-face {
     font-family: 'Inter Fallback';
     src: local('Arial'), local('Helvetica Neue'), local('Segoe UI');
@@ -2727,7 +2727,7 @@ input[type="range"].color-balance-range::-moz-range-thumb {
 .adsense-card.skyscraper {
     display: block;
     width: 160px;
-    min-height: 620px;
+    min-height: 0;
     padding: 0;
     background: transparent;
     border: none;
@@ -2765,6 +2765,7 @@ input[type="range"].color-balance-range::-moz-range-thumb {
 .tool-page-layout-wrapper {
     display: flex;
     justify-content: center;
+    align-items: flex-start;
     gap: 20px;
     width: 100%;
     max-width: 1920px;
@@ -2791,9 +2792,11 @@ input[type="range"].color-balance-range::-moz-range-thumb {
     .side-ad-space {
         display: block;
         position: sticky;
-        top: 84px;
+        align-self: flex-start;
+        top: clamp(92px, calc(50vh - 125px), 280px);
         height: fit-content;
-        padding-top: 16px;
+        z-index: 20;
+        padding-top: 0;
     }
 }
 
